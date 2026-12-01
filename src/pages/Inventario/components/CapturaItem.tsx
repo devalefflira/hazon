@@ -45,8 +45,8 @@ export default function CapturaItem({
           quantidade_contabilizada,
           lote,
           data_validade,
-          produtos:produto_id ( id, codprod, codbarra, descricao, unidade ),
-          locais_captura:local_captura_id ( id, nome )
+          produtos!inventario_itens_produto_id_fkey ( id, codprod, codbarra, descricao, unidade ),
+          locais_captura!inventario_itens_local_captura_id_fkey ( id, nome )
         `)
         .eq('inventario_id', inventarioId)
         .order('id', { ascending: false });

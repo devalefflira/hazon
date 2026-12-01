@@ -1,7 +1,7 @@
 
 [functions.criar-usuario]
 enabled = true
-# A própria função valida o token e exige perfil Administrador (admin.auth.getUser + perfis).
+# A função valida o JWT e a autorização do administrador principal do Grupo BV.
 # Desligar a checagem do gateway evita falhas de CORS/preflight e com as novas chaves do Supabase.
 verify_jwt = false
 entrypoint = "./functions/criar-usuario/index.ts"

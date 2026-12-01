@@ -26,7 +26,7 @@ export const trocasService = {
         hora_registro,
         observacao,
         destinacao,
-        produtos (
+        produtos!avarias_produto_fkey (
           id,
           codprod,
           descricao,
@@ -43,8 +43,8 @@ export const trocasService = {
       .from('trocas')
       .select(`
         *,
-        fornecedores ( id, nome_fantasia, razao_social ),
-        usuarios:recebido_por ( id, nome )
+        fornecedores!trocas_fornecedor_id_fkey ( id, nome_fantasia, razao_social ),
+        usuarios!trocas_recebido_por_fkey ( id, nome )
       `);
 
     if (errTrocas) throw errTrocas;
@@ -138,8 +138,8 @@ export const trocasService = {
         .from('avarias')
         .select(`
           id, codigo_customizado, quantidade, preco_custo_na_perda,
-          produtos ( codprod, descricao, unidade ),
-          trocas ( fornecedores ( nome_fantasia, razao_social ) )
+          produtos!avarias_produto_fkey ( codprod, descricao, unidade ),
+          trocas!trocas_avaria_id_fkey ( fornecedores!trocas_fornecedor_id_fkey ( nome_fantasia, razao_social ) )
         `)
         .in('id', avariaIds);
 
@@ -227,8 +227,8 @@ export const trocasService = {
           .from('avarias')
           .select(`
             codigo_customizado, quantidade,
-            produtos ( descricao, unidade ),
-            trocas ( fornecedores ( nome_fantasia, razao_social ) )
+            produtos!avarias_produto_fkey ( descricao, unidade ),
+            trocas!trocas_avaria_id_fkey ( fornecedores!trocas_fornecedor_id_fkey ( nome_fantasia, razao_social ) )
           `)
           .in('id', avariaIds),
         supabase.from('usuarios').select('nome').eq('id', usuarioId).single()

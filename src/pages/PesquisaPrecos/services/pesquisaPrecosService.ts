@@ -65,15 +65,15 @@ export const pesquisaPrecosService = {
       .from('pesquisa_precos_mestre')
       .select(`
         *,
-        usuarios ( id, nome ),
-        pesquisa_precos_concorrentes ( id, razao_social, nome_fantasia ),
-        pesquisa_precos_itens (
+        usuarios!pesquisa_precos_mestre_usuario_fkey ( id, nome ),
+        pesquisa_precos_concorrentes!pesquisa_precos_mestre_concorrente_fkey ( id, razao_social, nome_fantasia ),
+        pesquisa_precos_itens!pesquisa_precos_itens_mestre_fkey (
           id,
           produto_id,
           preco_custo,
           preco_venda,
           preco_concorrente,
-          produtos (
+          produtos!pesquisa_precos_itens_produto_fkey (
             id,
             codprod,
             descricao,

@@ -9,10 +9,10 @@ export const vendedoresService = {
         nome, 
         telefone, 
         fornecedor_id,
-        fornecedores(nome_fantasia),
-        vendedor_setores(
-          categorias_setores(nome),
-          categorias_subsetores(nome)
+        fornecedores!vendedores_fornecedor_id_fkey(nome_fantasia),
+        vendedor_setores!vendedor_setores_vendedor_id_fkey(
+          categorias_setores!vendedor_setores_categoria_id_fkey(nome),
+          categorias_subsetores!vendedor_setores_subcategoria_id_fkey(nome)
         )
       `)
       .order('nome', { ascending: true });

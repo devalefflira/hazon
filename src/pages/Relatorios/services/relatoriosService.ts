@@ -26,7 +26,7 @@ export const relatoriosService = {
   async buscarInventarios(inicio: string, fim: string) {
     const { data, error } = await supabase
       .from("inventario_itens")
-      .select("*, inventarios!inner(*), produtos(*), locais_captura(*), status_validade(*)")
+      .select("*, inventarios!inventario_itens_inventario_id_fkey!inner(*), produtos!inventario_itens_produto_id_fkey(*), locais_captura!inventario_itens_local_captura_id_fkey(*), status_validade!inventario_itens_status_validade_id_fkey(*)")
       .gte("inventarios.data_registro", inicio)
       .lte("inventarios.data_registro", fim);
     if (error) throw error;
@@ -36,7 +36,7 @@ export const relatoriosService = {
   async buscarNotasFalta(inicio: string, fim: string) {
     const { data, error } = await supabase
       .from("notas_falta")
-      .select("*, produtos(*), motivos_falta(*)")
+      .select("*, produtos!notas_falta_produto_id_fkey(*), motivos_falta!notas_falta_motivo_falta_id_fkey(*)")
       .gte("data_registro", inicio)
       .lte("data_registro", fim)
       .order("data_registro", { ascending: false });
@@ -47,7 +47,7 @@ export const relatoriosService = {
   async buscarCotacoes(inicio: string, fim: string) {
     const { data, error } = await supabase
       .from("cotacoes_mestre")
-      .select("*, comprador:usuarios(*)")
+      .select("*, comprador:usuarios!cotacoes_mestre_comprador_id_fkey(id, nome, setor, email, perfil_id, created_at, updated_at)")
       .gte("created_at", `${inicio}T00:00:00Z`)
       .lte("created_at", `${fim}T23:59:59Z`);
     if (error) throw error;
@@ -57,7 +57,7 @@ export const relatoriosService = {
   async buscarOrcamentos(inicio: string, fim: string) {
     const { data, error } = await supabase
       .from("orcamentos_mestre")
-      .select("*, cliente:clientes(*)")
+      .select("*, cliente:clientes!orcamentos_mestre_cliente_id_fkey(*)")
       .gte("data_registro", inicio)
       .lte("data_registro", fim);
     if (error) throw error;
@@ -76,7 +76,7 @@ export const relatoriosService = {
   ) {
     let query = supabase
       .from("avarias")
-      .select("*, produtos(*), motivos_avaria(*), usuarios(nome, setor)")
+      .select("*, produtos!avarias_produto_fkey(*), motivos_avaria!avarias_motivo_fkey(*), usuarios!avarias_usuario_fkey(nome, setor)")
       .gte("data_registro", inicio)
       .lte("data_registro", fim);
 
@@ -134,7 +134,7 @@ export const relatoriosService = {
   async buscarTrocas(inicio: string, fim: string) {
     const { data, error } = await supabase
       .from("trocas")
-      .select("*, avarias(*, produtos(*)), fornecedores(*), recebido_por_usuario:usuarios(*)")
+      .select("*, avarias!trocas_avaria_id_fkey(*, produtos!avarias_produto_fkey(*)), fornecedores!trocas_fornecedor_id_fkey(*), recebido_por_usuario:usuarios!trocas_recebido_por_fkey(id, nome, setor, email, perfil_id, created_at, updated_at)")
       .gte("created_at", `${inicio}T00:00:00Z`)
       .lte("created_at", `${fim}T23:59:59Z`);
     if (error) throw error;
@@ -144,7 +144,7 @@ export const relatoriosService = {
   async buscarPedidos(inicio: string, fim: string) {
     const { data, error } = await supabase
       .from("pedidos_mestre")
-      .select("*, fornecedores(*), vendedores(*), comprador:usuarios(*)")
+      .select("*, fornecedores!pedidos_mestre_forn_fkey(*), vendedores!pedidos_mestre_vend_fkey(*), comprador:usuarios!pedidos_mestre_comprador_fkey(id, nome, setor, email, perfil_id, created_at, updated_at)")
       .gte("created_at", `${inicio}T00:00:00Z`)
       .lte("created_at", `${fim}T23:59:59Z`);
     if (error) throw error;
@@ -154,7 +154,7 @@ export const relatoriosService = {
   async buscarTarefas(inicio: string, fim: string) {
     const { data, error } = await supabase
       .from("tarefas_mestre")
-      .select("*, responsavel:usuarios!tarefas_mestre_resp_fkey(*)")
+      .select("*, responsavel:usuarios!tarefas_mestre_resp_fkey(id, nome, setor, email, perfil_id, created_at, updated_at)")
       .gte("created_at", `${inicio}T00:00:00Z`)
       .lte("created_at", `${fim}T23:59:59Z`);
     if (error) throw error;
@@ -164,7 +164,7 @@ export const relatoriosService = {
   async buscarConferencias(inicio: string, fim: string) {
     const { data, error } = await supabase
       .from("conferencias_mestre")
-      .select("*, fornecedores(*), usuario:usuarios(*)")
+      .select("*, fornecedores!conferencias_mestre_fornecedor_avulso_fkey(*), usuario:usuarios!conferencias_mestre_usuario_fkey(id, nome, setor, email, perfil_id, created_at, updated_at)")
       .gte("data_conferencia", inicio)
       .lte("data_conferencia", fim);
     if (error) throw error;
@@ -174,7 +174,7 @@ export const relatoriosService = {
   async buscarTemperaturas(inicio: string, fim: string) {
     const { data, error } = await supabase
       .from("temperatura_afericoes")
-      .select("*, temperatura_equipamentos(*), usuario:usuarios(*)")
+      .select("*, temperatura_equipamentos!temperatura_afericoes_equip_fkey(*), usuario:usuarios!temperatura_afericoes_user_fkey(id, nome, setor, email, perfil_id, created_at, updated_at)")
       .gte("data_registro", inicio)
       .lte("data_registro", fim);
     if (error) throw error;
@@ -184,7 +184,7 @@ export const relatoriosService = {
   async buscarOfertas(inicio: string, fim: string) {
     const { data, error } = await supabase
       .from("ofertas_mestre")
-      .select("*, usuario:usuarios(*)")
+      .select("*, usuario:usuarios!ofertas_mestre_usuario_fkey(id, nome, setor, email, perfil_id, created_at, updated_at)")
       .gte("data_registro", inicio)
       .lte("data_registro", fim);
     if (error) throw error;
@@ -194,7 +194,7 @@ export const relatoriosService = {
   async buscarVencimentos(inicio: string, fim: string) {
     const { data, error } = await supabase
       .from("vencimentos_controle")
-      .select("*, produtos(*), usuario:usuarios(*)")
+      .select("*, produtos!vencimentos_controle_produto_fkey(*), usuario:usuarios!vencimentos_controle_usuario_fkey(id, nome, setor, email, perfil_id, created_at, updated_at)")
       .gte("data_validade", inicio)
       .lte("data_validade", fim)
       .order("data_validade", { ascending: true });
@@ -215,14 +215,14 @@ export const relatoriosService = {
         custo_unitario,
         valor_total_item,
         observacao,
-        produtos (
+        produtos!consumo_loja_itens_produto_fkey (
           codprod,
           descricao
         ),
-        consumo_loja_mestre!inner (
+        consumo_loja_mestre!consumo_loja_itens_mestre_fkey!inner (
           data_registro,
           hora_registro,
-          usuarios (
+          usuarios!consumo_loja_mestre_usuario_fkey (
             nome
           )
         )
@@ -243,13 +243,13 @@ export const relatoriosService = {
         observacao,
         data_registro,
         hora_registro,
-        produtos (
+        produtos!avarias_produto_fkey (
           codprod,
           descricao,
           unidade,
           departamento
         ),
-        usuarios (
+        usuarios!avarias_usuario_fkey (
           nome
         )
       `)

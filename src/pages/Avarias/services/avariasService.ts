@@ -10,7 +10,7 @@ export const avariasService = {
       .from('avarias')
       .select(`
         *,
-        produtos (
+        produtos!avarias_produto_fkey (
           id,
           codprod,
           descricao,
@@ -22,11 +22,11 @@ export const avariasService = {
           secao,
           categoria
         ),
-        motivos_avaria (
+        motivos_avaria!avarias_motivo_fkey (
           id,
           descricao
         ),
-        usuarios (
+        usuarios!avarias_usuario_fkey (
           id,
           nome
         )

@@ -8,12 +8,21 @@ export interface UsuarioLogado {
   setor?: string;
 }
 
+export interface EmpresaDisponivel {
+  id: string;
+  codigo: string;
+  nome_fantasia: string;
+  padrao: boolean;
+}
+
 export interface SessaoContextValue {
   usuario: UsuarioLogado | null;
+  empresas: EmpresaDisponivel[];
+  empresaAtiva: EmpresaDisponivel | null;
   permissoes: string[];
-  // true enquanto a sessão salva no Supabase Auth ainda está sendo verificada (evita piscar a tela de login)
   carregando: boolean;
-  entrar: (usuario: UsuarioLogado) => Promise<void>;
+  erro: string | null;
+  trocarEmpresa: (empresaId: string) => boolean;
   sair: () => Promise<void>;
 }
 

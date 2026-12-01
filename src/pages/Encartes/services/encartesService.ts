@@ -32,12 +32,12 @@ export const encartesService = {
         tipo_oferta_customizado,
         data_inicio,
         data_fim,
-        oferta_itens (
+        oferta_itens!oferta_itens_mestre_fkey (
           id,
           produto_id,
           preco_oferta,
           preco_venda_tabela,
-          produtos (
+          produtos!oferta_itens_produto_fkey (
             id,
             codprod,
             descricao,
@@ -120,7 +120,7 @@ export const encartesService = {
         id,
         nome,
         categoria,
-        encartes_templates (
+        encartes_templates!encartes_templates_tema_fkey (
           id,
           nome,
           imagem_fundo_url,
@@ -290,8 +290,8 @@ export const encartesService = {
       .from('encartes_mestre')
       .select(`
         *,
-        encartes_templates ( id, nome, imagem_fundo_url ),
-        ofertas_mestre ( id, codigo_customizado, tipo_oferta )
+        encartes_templates!encartes_mestre_template_fkey ( id, nome, imagem_fundo_url ),
+        ofertas_mestre!encartes_mestre_oferta_fkey ( id, codigo_customizado, tipo_oferta )
       `)
       .order('updated_at', { ascending: false });
 

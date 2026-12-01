@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabaseClient';
 import { ThemeToggle } from '../../components/ui/ThemeToggle';
 import { BotaoBuscaGlobal } from '../../components/ui/BotaoBuscaGlobal';
+import { SeletorEmpresa } from '../../components/layout/SeletorEmpresa';
 
 interface HomeProps {
   onNavegar?: (tela: string) => void;
@@ -67,6 +68,7 @@ export default function Home(props: HomeProps) {
   const [categoriaAtivaNoMenu, setCategoriaAtivaNoMenu] = useState<MacroCategoriaId | null>(null);
   const [speedDialAberto, setSpeedDialAberto] = useState(false);
   const [carregandoMetricas, setCarregandoMetricas] = useState(true);
+  const [erroMetricas, setErroMetricas] = useState(false);
 
   // Métricas do Dashboard
   const [metricas, setMetricas] = useState<MetricasVisaoGeral>({
@@ -100,11 +102,13 @@ export default function Home(props: HomeProps) {
   const carregarMetricas = async () => {
     try {
       setCarregandoMetricas(true);
+      setErroMetricas(false);
 
       // 1. Avarias
-      const { data: avariasData } = await supabase
+      const { data: avariasData, error: erroAvarias } = await supabase
         .from('avarias')
         .select('produto_id, quantidade, preco_custo_na_perda, destinacao');
+      if (erroAvarias) throw erroAvarias;
 
       const produtosAvariadosDistintos = new Set<string>();
       let valorTotalAvarias = 0;
@@ -122,10 +126,11 @@ export default function Home(props: HomeProps) {
       limite30Dias.setDate(hoje.getDate() + 30);
       const limite30DiasStr = limite30Dias.toISOString().split('T')[0];
 
-      const { data: vencimentosData } = await supabase
+      const { data: vencimentosData, error: erroVencimentos } = await supabase
         .from('vencimentos_controle')
         .select('produto_id, data_validade')
         .lte('data_validade', limite30DiasStr);
+      if (erroVencimentos) throw erroVencimentos;
 
       const produtosVencendoDistintos = new Set<string>();
       (vencimentosData || []).forEach((item: any) => {
@@ -133,15 +138,17 @@ export default function Home(props: HomeProps) {
       });
 
       // 3. Trocas
-      const { count: trocasCount } = await supabase
+      const { count: trocasCount, error: erroTrocas } = await supabase
         .from('trocas')
         .select('id', { count: 'exact' })
         .eq('troca_realizada', false);
+      if (erroTrocas) throw erroTrocas;
 
       // 4. Consumo Loja
-      const { data: consumoMestre } = await supabase
+      const { data: consumoMestre, error: erroConsumo } = await supabase
         .from('consumo_loja_mestre')
         .select('valor_total');
+      if (erroConsumo) throw erroConsumo;
 
       let totalConsumo = 0;
       (consumoMestre || []).forEach((item: any) => {
@@ -157,6 +164,7 @@ export default function Home(props: HomeProps) {
       });
     } catch (err) {
       console.error('Erro ao carregar dados da Visão Geral:', err);
+      setErroMetricas(true);
     } finally {
       setCarregandoMetricas(false);
     }
@@ -331,7 +339,8 @@ export default function Home(props: HomeProps) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <SeletorEmpresa />
             <BotaoBuscaGlobal />
             <ThemeToggle />
             {onLogout && (
@@ -361,7 +370,13 @@ export default function Home(props: HomeProps) {
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {erroMetricas && (
+            <div role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+              Não foi possível carregar os indicadores da empresa.{' '}
+              <button type="button" onClick={carregarMetricas} className="font-bold underline">Tentar novamente</button>
+            </div>
+          )}
+          {!erroMetricas && !carregandoMetricas && <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {/* 1. ITENS AVARIADOS */}
             <div
               onClick={() => onNavegarParaAvarias ? onNavegarParaAvarias() : onNavegar?.('avarias')}
@@ -458,7 +473,7 @@ export default function Home(props: HomeProps) {
                 <span className="text-[10px] text-teal-600 block font-medium">acumulado total</span>
               </div>
             </div>
-          </div>
+          </div>}
         </div>
 
       </div>

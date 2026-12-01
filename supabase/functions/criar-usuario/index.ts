@@ -1,197 +1,143 @@
-// supabase/functions/criar-usuario/index.ts
-// Gerencia o acesso de usuários do Hazon ERP no Supabase Auth.
-// Ações:
-//  - "criar":          cria a conta no Auth e a linha em public.usuarios com o MESMO id.
-//  - "atualizar_acesso": altera e-mail e/ou senha da conta no Auth.
-// Somente usuários com perfil "Administrador" podem chamar esta função.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-const CORS_HEADERS = {
+const ADMINISTRADOR_ID = "e48a00d8-b17e-4c4d-b3c9-fdc8ba6f6242";
+const SENHA_MINIMA = 6;
+const UUID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+
+const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-const PERFIL_ADMIN = "Administrador";
-const TAMANHO_MINIMO_SENHA = 6;
-
-function json(body: unknown, status = 200): Response {
+function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+    headers: { ...CORS, "Content-Type": "application/json" },
   });
 }
 
-// O join com perfis pode vir como objeto ou array, dependendo do PostgREST.
-function nomePerfil(valor: any): string | undefined {
-  if (!valor) return undefined;
-  if (Array.isArray(valor)) return valor[0]?.nome;
-  return valor.nome;
+const erro = (mensagem: string, status = 400) => json({ error: mensagem }, status);
+
+function dadosUsuario(body: Record<string, unknown>) {
+  return {
+    nome: typeof body.nome === "string" ? body.nome.trim() : "",
+    email: typeof body.email === "string" ? body.email.trim().toLowerCase() : "",
+    setor: typeof body.setor === "string" ? body.setor.trim() : "",
+    perfil: typeof body.perfil_id === "string" ? body.perfil_id : "",
+    senha: typeof body.senha === "string" ? body.senha : "",
+    acessos: body.acessos ?? null,
+    padrao: body.empresa_padrao_id ?? null,
+  };
 }
 
-// Compara sem diferenciar maiúsculas/minúsculas, acentos e espaços ("Administrador" = "ADMINISTRADOR").
-function normalizar(texto: unknown): string {
-  return String(texto ?? "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim()
-    .toUpperCase();
-}
-
-async function criarUsuario(admin: any, body: any): Promise<Response> {
-  const nome = String(body.nome ?? "").trim();
-  const email = String(body.email ?? "").trim();
-  const senha = String(body.senha ?? "");
-  const setor = String(body.setor ?? "").trim();
-  const perfilId = String(body.perfil_id ?? "");
-
-  if (!nome || !email || !setor || !perfilId) {
-    return json({ error: "Preencha nome, e-mail, setor e perfil." }, 400);
+async function salvarUsuario(
+  admin: SupabaseClient, solicitante: SupabaseClient, body: Record<string, unknown>, criar: boolean,
+) {
+  const dados = dadosUsuario(body);
+  if (!dados.nome || !dados.email || !dados.setor || !UUID.test(dados.perfil)) {
+    return erro("Preencha nome, e-mail, setor e perfil.");
   }
-  if (senha.length < TAMANHO_MINIMO_SENHA) {
-    return json({ error: `A senha deve ter no mínimo ${TAMANHO_MINIMO_SENHA} caracteres.` }, 400);
+  if ((criar || dados.senha) && dados.senha.length < SENHA_MINIMA) {
+    return erro(`A senha deve ter pelo menos ${SENHA_MINIMA} caracteres.`);
   }
 
-  // 1. Cria a conta de acesso no Supabase Auth
-  const { data: criado, error: erroAuth } = await admin.auth.admin.createUser({
-    email,
-    password: senha,
-    email_confirm: true,
-    user_metadata: { nome },
-  });
-
-  if (erroAuth || !criado?.user) {
-    return json({ error: erroAuth?.message ?? "Não foi possível criar a conta de acesso." }, 400);
-  }
-
-  // 2. Cria o cadastro no sistema usando o MESMO id do Auth (é assim que o login encontra o usuário)
-  const { data: linha, error: erroInsert } = await admin
-    .from("usuarios")
-    .insert({
-      id: criado.user.id,
-      nome,
-      email,
-      setor,
-      perfil_id: perfilId,
-    })
-    .select("id, nome, email, setor, perfil_id, updated_at")
-    .single();
-
-  if (erroInsert) {
-    // Desfaz a conta no Auth para não deixar acesso órfão
-    await admin.auth.admin.deleteUser(criado.user.id);
-    return json({ error: erroInsert.message }, 400);
-  }
-
-  return json({ usuario: linha });
-}
-
-async function atualizarAcesso(admin: any, body: any): Promise<Response> {
-  const usuarioId = String(body.usuario_id ?? "");
-  const email = typeof body.email === "string" ? body.email.trim() : "";
-  const senha = typeof body.senha === "string" ? body.senha : "";
-
-  if (!usuarioId) {
-    return json({ error: "Usuário não informado." }, 400);
-  }
-
-  const atributos: { email?: string; password?: string } = {};
-  if (email) atributos.email = email;
-  if (senha) {
-    if (senha.length < TAMANHO_MINIMO_SENHA) {
-      return json({ error: `A senha deve ter no mínimo ${TAMANHO_MINIMO_SENHA} caracteres.` }, 400);
+  let usuarioId = typeof body.usuario_id === "string" ? body.usuario_id : "";
+  let emailAnterior: string | undefined;
+  if (criar) {
+    const { data, error } = await admin.auth.admin.createUser({
+      email: dados.email,
+      password: dados.senha,
+      email_confirm: true,
+      user_metadata: { nome: dados.nome },
+    });
+    if (error || !data.user) return erro(error?.message ?? "Não foi possível criar a conta.");
+    usuarioId = data.user.id;
+  } else {
+    if (!UUID.test(usuarioId)) return erro("Usuário inválido.");
+    const { data, error } = await admin.auth.admin.getUserById(usuarioId);
+    if (error || !data.user?.email) return erro(error?.message ?? "Conta do usuário não encontrada.");
+    emailAnterior = data.user.email;
+    if (emailAnterior.toLowerCase() !== dados.email) {
+      const alterado = await admin.auth.admin.updateUserById(usuarioId, { email: dados.email });
+      if (alterado.error) return erro(alterado.error.message);
     }
-    atributos.password = senha;
   }
 
-  if (Object.keys(atributos).length === 0) {
-    return json({ ok: true });
-  }
-
-  const { error } = await admin.auth.admin.updateUserById(usuarioId, atributos);
+  const { error } = await solicitante.rpc("bv_salvar_usuario", {
+    p_usuario: usuarioId, p_nome: dados.nome, p_email: dados.email, p_setor: dados.setor,
+    p_perfil: dados.perfil, p_acessos: dados.acessos, p_padrao: dados.padrao, p_criar: criar,
+  });
   if (error) {
-    return json(
-      {
-        error:
-          `Não foi possível atualizar o acesso: ${error.message}. ` +
-          "Se a conta foi criada antes desta correção, recadastre o usuário.",
-      },
-      400,
-    );
+    const cadastro = await admin.from("usuarios").select("email").eq("id", usuarioId).maybeSingle();
+    if (cadastro.error) return erro("Não foi possível confirmar a gravação. Recarregue a lista antes de tentar novamente.", 500);
+
+    if (criar && cadastro.data) return json({ ok: true });
+    const gravacaoRejeitada = /^[A-Z0-9]{5}$/.test(error.code) || error.code === "PGRST202";
+    if (!gravacaoRejeitada) {
+      return erro("O resultado da gravação ficou indeterminado. Confira o cadastro e a conta no Supabase antes de tentar novamente.", 503);
+    }
+    if (criar) {
+      const limpeza = await admin.auth.admin.deleteUser(usuarioId);
+      if (limpeza.error) return erro("A conta foi criada no Auth, mas o cadastro do ERP falhou. Verifique a conta no Supabase.", 500);
+    } else if (emailAnterior && emailAnterior.toLowerCase() !== dados.email && cadastro.data?.email !== dados.email) {
+      const retorno = await admin.auth.admin.updateUserById(usuarioId, { email: emailAnterior });
+      if (retorno.error) return erro("O cadastro do ERP falhou e o e-mail do Auth não pôde ser restaurado.", 500);
+    }
+    return erro(error.message);
   }
 
+  if (!criar && dados.senha) {
+    const alterado = await admin.auth.admin.updateUserById(usuarioId, { password: dados.senha });
+    if (alterado.error) return erro("O cadastro e os acessos foram salvos, mas a senha não foi alterada. Reabra a edição para tentar novamente.");
+  }
   return json({ ok: true });
 }
 
 Deno.serve(async (req: Request): Promise<Response> => {
-  if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: CORS_HEADERS });
-  }
-  if (req.method !== "POST") {
-    return json({ error: "Método não permitido." }, 405);
-  }
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  if (req.method !== "POST") return erro("Método não permitido.", 405);
 
   try {
-    const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-    const admin = createClient(supabaseUrl, serviceKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
+    const token = req.headers.get("Authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
+    if (!token) return erro("Não autenticado.", 401);
+
+    const url = Deno.env.get("SUPABASE_URL") ?? "";
+    const auth = { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false };
+    const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", { auth });
+    const verificacao = await admin.auth.getUser(token);
+    if (verificacao.error || !verificacao.data.user) return erro("Sessão inválida.", 401);
+    if (verificacao.data.user.id !== ADMINISTRADOR_ID) return erro("Acesso exclusivo do administrador do Grupo BV.", 403);
+
+    const solicitante = createClient(url, Deno.env.get("SUPABASE_ANON_KEY") ?? "", {
+      auth, global: { headers: { Authorization: `Bearer ${token}` } },
     });
+    const permissao = await solicitante.rpc("bv_admin_autorizado");
+    if (permissao.error) return erro("Não foi possível confirmar a autorização administrativa.", 500);
+    if (permissao.data !== true) return erro("Acesso administrativo obrigatório.", 403);
 
-    // 1. Quem chama precisa estar logado...
-    const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
-    if (!token) {
-      return json({ error: "Não autenticado." }, 401);
+    const body: unknown = await req.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) return erro("Dados inválidos.");
+    const payload = body as Record<string, unknown>;
+    if (payload.acao === "criar" || payload.acao === "atualizar") {
+      return await salvarUsuario(admin, solicitante, payload, payload.acao === "criar");
+    }
+    if (payload.acao === "excluir") {
+      const id = payload.usuario_id;
+      if (typeof id !== "string" || !UUID.test(id)) return erro("Usuário inválido.");
+      const exclusao = await solicitante.rpc("bv_excluir_usuario", { p_usuario: id });
+      if (exclusao.error) return erro(exclusao.error.message);
+      const conta = await admin.auth.admin.deleteUser(id);
+      if (conta.error && conta.error.code !== "user_not_found") {
+        return erro("O acesso ao ERP foi removido, mas a conta ainda precisa ser excluída no Supabase Auth.", 500);
+      }
+      return json({ ok: true });
     }
 
-    const { data: sessao, error: erroSessao } = await admin.auth.getUser(token);
-    if (erroSessao || !sessao?.user) {
-      return json({ error: "Sessão inválida." }, 401);
-    }
-
-    // 2. ...e ser Administrador
-    const { data: chamador, error: erroChamador } = await admin
-      .from("usuarios")
-      .select("id, email, perfis ( nome )")
-      .eq("id", sessao.user.id)
-      .maybeSingle();
-
-    if (erroChamador) {
-      console.error("criar-usuario: erro ao ler o perfil do chamador", erroChamador);
-      return json({ error: `Não foi possível verificar o perfil: ${erroChamador.message}` }, 500);
-    }
-
-    if (!chamador) {
-      return json(
-        {
-          error:
-            `Sua conta de acesso (${sessao.user.email}) não tem cadastro em usuarios com o mesmo id ` +
-            `(${sessao.user.id}). Ajuste o cadastro antes de gerenciar usuários.`,
-        },
-        403,
-      );
-    }
-
-    const perfilChamador = nomePerfil(chamador.perfis);
-    if (normalizar(perfilChamador) !== normalizar(PERFIL_ADMIN)) {
-      return json(
-        {
-          error:
-            `Apenas administradores podem gerenciar usuários ` +
-            `(perfil encontrado para ${chamador.email}: "${perfilChamador ?? "nenhum"}").`,
-        },
-        403,
-      );
-    }
-
-    const body = await req.json();
-    const acao = body?.acao ?? "criar";
-
-    if (acao === "criar") return await criarUsuario(admin, body);
-    if (acao === "atualizar_acesso") return await atualizarAcesso(admin, body);
-
-    return json({ error: "Ação inválida." }, 400);
-  } catch (err: any) {
-    return json({ error: err?.message ?? "Erro inesperado." }, 500);
+    return erro("Ação inválida.");
+  } catch (error) {
+    console.error("Falha na gestão de usuários:", error);
+    return erro("Falha inesperada ao gerenciar a conta.", 500);
   }
 });

@@ -50,14 +50,14 @@ export const solicitacoesService = {
         solicitante:usuarios!solicitacoes_mestre_solicitante_fkey(nome),
         destinatario:usuarios!solicitacoes_mestre_destinatario_fkey(nome),
         respondente:usuarios!solicitacoes_mestre_respondido_por_fkey(nome),
-        solicitacao_itens(
+        solicitacao_itens!solicitacao_itens_solicitacao_fkey(
           id,
           produto_id,
           quantidade_solicitada,
           quantidade_atendida,
           unidade_medida,
           observacao,
-          produtos(
+          produtos!solicitacao_itens_produto_fkey(
             codprod,
             descricao
           )

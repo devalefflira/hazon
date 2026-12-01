@@ -1,4 +1,4 @@
-import { supabase } from '../../../lib/supabaseClient';
+import { supabase, supabaseAuth } from '../../../lib/supabaseClient';
 import type {
   ItemFaltaCotacaoDTO,
   FornecedorSugeridoDTO,
@@ -23,10 +23,10 @@ export const cotacoesService = {
       .from('notas_falta')
       .select(`
         id, codigo_customizado, produto_id, setor_id, subsetor_id, status_cotacao, data_registro,
-        produtos:produto_id ( descricao, codigo_barras ),
-        categorias_setores:setor_id ( nome ),
-        categorias_subsetores:subsetor_id ( nome ),
-        motivos_falta:motivo_falta_id ( descricao )
+        produtos!notas_falta_produto_id_fkey ( descricao, codigo_barras:codbarra ),
+        categorias_setores!setor_id ( nome ),
+        categorias_subsetores!subsetor_id ( nome ),
+        motivos_falta!notas_falta_motivo_falta_id_fkey ( descricao )
       `)
       .eq('status_cotacao', 'Pendente')
       .order('created_at', { ascending: true });
@@ -56,9 +56,9 @@ export const cotacoesService = {
       .from('vendedor_setores')
       .select(`
         vendedor_id,
-        vendedores:vendedor_id (
+        vendedores!vendedor_setores_vendedor_id_fkey (
           id, nome, telefone, fornecedor_id,
-          fornecedores:fornecedor_id ( id, razao_social, nome_fantasia, cnpj )
+          fornecedores!vendedores_fornecedor_id_fkey ( id, razao_social, nome_fantasia, cnpj )
         )
       `)
       .eq('categoria_id', setorId);
@@ -135,7 +135,7 @@ export const cotacoesService = {
   async obterDetalhesCotacaoPorToken(token: string): Promise<DetalheCotacaoPublica> {
     if (!token) throw new Error('Token inválido.');
 
-    const { data, error } = await supabase.rpc('cotacao_publica_obter', { p_token: token });
+    const { data, error } = await supabaseAuth.rpc('cotacao_publica_obter', { p_token: token });
     if (error) throw new Error(error.message);
 
     return data as unknown as DetalheCotacaoPublica;
@@ -143,7 +143,7 @@ export const cotacoesService = {
 
   // Link público do fornecedor: a validação de token, prazo e duplicidade acontece no banco
   async registrarRespostaFornecedor(payload: SubmeterRespostaFornecedorPayload): Promise<void> {
-    const { error } = await supabase.rpc('cotacao_publica_responder', {
+    const { error } = await supabaseAuth.rpc('cotacao_publica_responder', {
       p_token: payload.token_acesso,
       p_prazo_entrega_dias: payload.prazo_entrega_dias,
       p_condicoes_pagamento: payload.condicoes_pagamento,
@@ -160,8 +160,8 @@ export const cotacoesService = {
       .from('cotacoes_mestre')
       .select(`
         id, status, created_at, comprador_id,
-        usuarios:comprador_id ( nome ),
-        cotacoes_itens_vinculados ( count )
+        usuarios!cotacoes_mestre_comprador_id_fkey ( nome ),
+        cotacoes_itens_vinculados!cotacoes_itens_vinculados_mestre_fkey ( count )
       `)
       .order('created_at', { ascending: false });
 
@@ -223,9 +223,9 @@ export const cotacoesService = {
         .from('cotacoes_respostas_itens')
         .select(`
           id, produto_id, preco_ofertado,
-          vinculo:cotacao_fornecedor_id (
+          vinculo:cotacoes_fornecedores_vinculados!cotacoes_respostas_itens_vinculo_fkey (
             fornecedor_id, vendedor_id, cotacao_mestre_id,
-            cotacoes_mestre ( comprador_id )
+            cotacoes_mestre!cotacoes_fornecedores_vinculados_mestre_fkey ( comprador_id )
           )
         `)
         .in('id', payload.itens_ganhadores.map(ig => ig.resposta_item_id));

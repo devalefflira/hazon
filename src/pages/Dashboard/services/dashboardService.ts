@@ -39,7 +39,7 @@ export const dashboardService = {
     // 1. KPIs & Avarias
     const { data: avariasData } = await supabase
       .from('avarias')
-      .select('quantidade, preco_custo_na_perda, motivo_avaria_id, motivos_avaria(descricao)')
+      .select('quantidade, preco_custo_na_perda, motivo_avaria_id, motivos_avaria!avarias_motivo_fkey(descricao)')
       .gte('data_registro', dataInicio)
       .lte('data_registro', dataFim);
 
@@ -165,7 +165,7 @@ export const dashboardService = {
     // 7. Pesquisa de Preços Comparativa (Top 5 itens pesquisados)
     const { data: itensPesquisa } = await supabase
       .from('pesquisa_precos_itens')
-      .select('preco_venda, preco_concorrente, produtos(descricao)')
+      .select('preco_venda, preco_concorrente, produtos!pesquisa_precos_itens_produto_fkey(descricao)')
       .limit(6);
 
     const comparativoPrecos: ComparativoPrecos[] = (itensPesquisa || []).map((p: any) => ({

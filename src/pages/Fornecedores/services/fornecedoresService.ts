@@ -27,7 +27,7 @@ export const fornecedoresService = {
       .from('fornecedores')
       .select(`
         *,
-        vendedores (
+        vendedores!vendedores_fornecedor_id_fkey (
           id,
           nome,
           telefone

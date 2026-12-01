@@ -1,17 +1,12 @@
 // src/pages/Login/index.tsx
 import React, { useState } from 'react';
-import { supabase } from '../../lib/supabaseClient';
-import { carregarSessaoDoUsuario } from '../../lib/sessao/carregarSessao';
+import { supabaseAuth } from '../../lib/supabaseClient';
 import { ShieldCheck } from 'lucide-react';
 
 import iconUser from '../../assets/icones/icon-user.svg';
 import iconPassword from '../../assets/icones/icon-password.svg';
 
-interface LoginProps {
-  onLoginSuccess: (usuario: { id: string; nome: string; perfil: string }) => void;
-}
-
-export default function Login({ onLoginSuccess }: LoginProps) {
+export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -24,7 +19,7 @@ export default function Login({ onLoginSuccess }: LoginProps) {
 
     try {
       // A validação da senha é feita pelo Supabase Auth
-      const { data, error } = await supabase.auth.signInWithPassword({
+      const { data, error } = await supabaseAuth.auth.signInWithPassword({
         email: email.trim(),
         password,
       });
@@ -42,25 +37,9 @@ export default function Login({ onLoginSuccess }: LoginProps) {
         return;
       }
 
-      const userId = data.user?.id;
-      if (!userId) {
+      if (!data.session) {
         setErro('Não foi possível entrar. Tente novamente.');
-        return;
       }
-
-      const sessao = await carregarSessaoDoUsuario(userId);
-      if (!sessao) {
-        await supabase.auth.signOut();
-        setErro('Esta conta não tem cadastro no sistema. Fale com o administrador.');
-        return;
-      }
-
-      // Comunica o App.tsx com os dados do usuário autenticado
-      onLoginSuccess({
-        id: sessao.usuario.id,
-        nome: sessao.usuario.nome,
-        perfil: sessao.usuario.perfil,
-      });
     } catch {
       setErro('Falha na conexão com o servidor.');
     } finally {

@@ -25,7 +25,7 @@ export const notaFaltaService = {
       .from('notas_falta')
       .select(`
         *,
-        produtos (
+        produtos!notas_falta_produto_id_fkey (
           id,
           codprod,
           descricao,
@@ -35,11 +35,11 @@ export const notaFaltaService = {
           departamento,
           unidade
         ),
-        motivos_falta (
+        motivos_falta!notas_falta_motivo_falta_id_fkey (
           id,
           descricao
         ),
-        usuarios (
+        usuarios!notas_falta_usuario_id_fkey (
           id,
           nome
         )

@@ -213,7 +213,7 @@ export const auditoriaService = {
   async listarAnalises(filtros: { secao?: string; dataInicio?: string; dataFim?: string }): Promise<AuditoriaItemRegistro[]> {
     let consulta = supabase
       .from(TABELA_ITENS)
-      .select('*, auditorias_precificacao!inner(status)')
+      .select('*, auditorias_precificacao!auditoria_precificacao_itens_auditoria_fkey!inner(status)')
       .eq('auditorias_precificacao.status', 'Finalizada');
 
     if (filtros.secao) consulta = consulta.eq('secao_local', filtros.secao);

@@ -1,6 +1,7 @@
 // Arquivo: src/pages/Usuarios/index.tsx
 import { useState, useEffect } from 'react';
 import { usuariosService } from './services/usuariosService';
+import type { DadosGestao, SalvarUsuario, UsuarioGestao } from './services/usuariosService';
 import CadastroUsuario from './components/CadastroUsuario';
 
 interface UsuariosProps {
@@ -8,33 +9,33 @@ interface UsuariosProps {
 }
 
 export default function Usuarios({ onVoltarParaHome }: UsuariosProps) {
-  const [usuarios, setUsuarios] = useState<any[]>([]);
-  const [perfis, setPerfis] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [dados, setDados] = useState<DadosGestao | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [erro, setErro] = useState('');
+  const [revisao, setRevisao] = useState(0);
+  const usuarios = dados?.usuarios ?? [];
   const [modalAberto, setModalAberto] = useState(false);
-  const [usuarioEdicao, setUsuarioEdicao] = useState<any | null>(null);
+  const [usuarioEdicao, setUsuarioEdicao] = useState<UsuarioGestao | null>(null);
 
-  const carregarDados = async () => {
-    try {
-      setLoading(true);
-      const [listaUsuarios, listaPerfis] = await Promise.all([
-        usuariosService.listarUsuarios(),
-        usuariosService.listarPerfis()
-      ]);
-      setUsuarios(listaUsuarios);
-      setPerfis(listaPerfis);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
+  const carregarDados = () => {
+    setLoading(true);
+    setErro('');
+    setRevisao((valor) => valor + 1);
   };
 
   useEffect(() => {
-    carregarDados();
-  }, []);
+    let ativo = true;
+    void usuariosService.carregarGestao().then((resultado) => {
+      if (ativo) setDados(resultado);
+    }).catch(() => {
+      if (ativo) setErro('Não foi possível carregar a gestão de usuários.');
+    }).finally(() => {
+      if (ativo) setLoading(false);
+    });
+    return () => { ativo = false; };
+  }, [revisao]);
 
-  const handleSalvarUsuario = async (payload: any) => {
+  const handleSalvarUsuario = async (payload: SalvarUsuario) => {
     if (usuarioEdicao) {
       await usuariosService.atualizarUsuario(usuarioEdicao.id, payload);
       alert('Usuário atualizado com sucesso!');
@@ -47,8 +48,8 @@ export default function Usuarios({ onVoltarParaHome }: UsuariosProps) {
     carregarDados();
   };
 
-  const handleExcluir = async (user: any) => {
-    if (user.email.toLowerCase() === 'aleff@hazon.com') {
+  const handleExcluir = async (user: UsuarioGestao) => {
+    if (user.acesso_integral) {
       alert('O usuário administrador principal (Aleff) não pode ser excluído.');
       return;
     }
@@ -59,7 +60,8 @@ export default function Usuarios({ onVoltarParaHome }: UsuariosProps) {
         alert('Usuário excluído com sucesso!');
         carregarDados();
       } catch (err) {
-        alert('Erro ao excluir usuário.');
+        alert(err instanceof Error ? err.message : 'Erro ao excluir usuário.');
+        carregarDados();
       }
     }
   };
@@ -79,11 +81,12 @@ export default function Usuarios({ onVoltarParaHome }: UsuariosProps) {
           </div>
           <button
             type="button"
+            disabled={!dados || loading || !!erro}
             onClick={() => {
               setUsuarioEdicao(null);
               setModalAberto(true);
             }}
-            className="bg-[#09797a] hover:bg-[#075f60] text-white px-4 py-2.5 rounded-2xl text-xs font-black uppercase shadow-md active:scale-95 transition-all"
+            className="bg-[#09797a] hover:bg-[#075f60] text-white px-4 py-2.5 rounded-2xl text-xs font-black uppercase shadow-md active:scale-95 transition-all disabled:opacity-40"
           >
             + Novo Usuário
           </button>
@@ -93,6 +96,11 @@ export default function Usuarios({ onVoltarParaHome }: UsuariosProps) {
         <div className="flex-1 flex flex-col gap-2">
           {loading ? (
             <div className="text-center py-10 text-xs font-bold text-gray-400 uppercase">Carregando usuários...</div>
+          ) : erro ? (
+            <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+              {erro}{' '}
+              <button type="button" className="font-bold underline" onClick={carregarDados}>Tentar novamente</button>
+            </div>
           ) : usuarios.length === 0 ? (
             <div className="border-2 border-dashed border-gray-200 rounded-3xl p-10 text-center text-xs font-bold text-gray-400 italic">
               Nenhum usuário encontrado.
@@ -108,7 +116,7 @@ export default function Usuarios({ onVoltarParaHome }: UsuariosProps) {
                     <div className="flex items-center gap-2">
                       <h4 className="font-black text-xs text-gray-800 uppercase">{u.nome}</h4>
                       <span className="text-[9px] font-bold text-[#e07a5f] bg-orange-50 px-2 py-0.5 rounded-md uppercase">
-                        {u.perfis?.nome || 'Operador'}
+                        {u.perfil_nome || 'Operador'}
                       </span>
                     </div>
                     <p className="text-[10px] text-gray-400 font-medium mt-0.5">
@@ -127,7 +135,7 @@ export default function Usuarios({ onVoltarParaHome }: UsuariosProps) {
                     >
                       Editar
                     </button>
-                    {u.email.toLowerCase() !== 'aleff@hazon.com' && (
+                    {!u.acesso_integral && (
                       <button
                         type="button"
                         onClick={() => handleExcluir(u)}
@@ -146,10 +154,11 @@ export default function Usuarios({ onVoltarParaHome }: UsuariosProps) {
       </div>
 
       {/* MODAL DE CADASTRO / EDIÇÃO */}
-      {modalAberto && (
+      {modalAberto && dados && (
         <CadastroUsuario
           usuarioEdicao={usuarioEdicao}
-          perfis={perfis}
+          perfis={dados.perfis}
+          empresas={dados.empresas}
           onSalvar={handleSalvarUsuario}
           onCancelar={() => {
             setModalAberto(false);

@@ -60,10 +60,10 @@ export const inventarioService = {
         departamento,
         secao,
         categoria,
-        usuarios:usuario_id ( nome ),
-        inventario_itens (
+        usuarios!inventarios_usuario_id_fkey ( nome ),
+        inventario_itens!inventario_itens_inventario_id_fkey (
           local_captura_id,
-          locais_captura:local_captura_id ( nome )
+          locais_captura!inventario_itens_local_captura_id_fkey ( nome )
         )
       `)
       .order('created_at', { ascending: false });
@@ -126,8 +126,8 @@ export const inventarioService = {
   async buscarProdutoPorCodigo(codigo: string) {
     const { data, error } = await supabase
       .from('produtos')
-      .select('id, codigo_barras, descricao')
-      .eq('codigo_barras', codigo)
+      .select('id, codigo_barras:codbarra, descricao')
+      .eq('codbarra', codigo)
       .maybeSingle();
 
     if (error) throw error;
@@ -143,8 +143,8 @@ export const inventarioService = {
         quantidade_contabilizada,
         lote,
         data_validade,
-        produtos:produto_id ( codigo_barras, descricao ),
-        locais_captura:local_captura_id ( nome )
+        produtos!inventario_itens_produto_id_fkey ( codigo_barras:codbarra, descricao ),
+        locais_captura!inventario_itens_local_captura_id_fkey ( nome )
       `)
       .eq('inventario_id', inventarioId)
       .order('id', { ascending: false });

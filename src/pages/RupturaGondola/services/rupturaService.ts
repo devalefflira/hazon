@@ -6,7 +6,7 @@ export const rupturaService = {
   async listarAuditorias(): Promise<RupturaAuditoria[]> {
     const { data, error } = await supabase
       .from('rupturas_auditorias')
-      .select('*, usuarios(nome)')
+      .select('*, usuarios!rupturas_auditorias_usuario_fkey(nome)')
       .order('created_at', { ascending: false });
 
     if (error) throw error;
@@ -52,7 +52,7 @@ export const rupturaService = {
   async obterAuditoriaPorId(id: string): Promise<RupturaAuditoria | null> {
     const { data, error } = await supabase
       .from('rupturas_auditorias')
-      .select('*, usuarios(nome)')
+      .select('*, usuarios!rupturas_auditorias_usuario_fkey(nome)')
       .eq('id', id)
       .single();
 
@@ -66,7 +66,7 @@ export const rupturaService = {
   async listarItensAuditoria(auditoriaId: string): Promise<RupturaItem[]> {
     const { data, error } = await supabase
       .from('ruptura_itens')
-      .select('*, produtos(codprod, descricao, codbarra, pvenda)')
+      .select('*, produtos!ruptura_itens_produto_fkey(codprod, descricao, codbarra, pvenda)')
       .eq('auditoria_id', auditoriaId)
       .order('created_at', { ascending: false });
 
@@ -281,7 +281,7 @@ export const rupturaService = {
     // 2. Obtém os códigos de produtos já auditados como presentes
     const { data: itensAuditados } = await supabase
       .from('ruptura_itens')
-      .select('produto_id, tem_estoque_gondola, produtos(codprod)')
+      .select('produto_id, tem_estoque_gondola, produtos!ruptura_itens_produto_fkey(codprod)')
       .eq('auditoria_id', auditoriaId);
 
     const codsPresentes = new Set(

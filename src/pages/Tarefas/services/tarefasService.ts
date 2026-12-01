@@ -8,11 +8,11 @@ export const tarefasService = {
       .from('tarefas_mestre')
       .select(`
         *,
-        criador:criador_id ( nome ),
-        responsavel:responsavel_id ( nome ),
-        fornecedores:fornecedor_id ( nome_fantasia ),
-        conferentes:conferente_id ( nome ),
-        tarefa_tempos ( id, pausado_em )
+        criador:usuarios!tarefas_mestre_criador_fkey ( nome ),
+        responsavel:usuarios!tarefas_mestre_resp_fkey ( nome ),
+        fornecedores!tarefas_mestre_fornecedor_fkey ( nome_fantasia ),
+        conferentes:usuarios!tarefas_mestre_conferente_fkey ( nome ),
+        tarefa_tempos!tarefa_tempos_tarefa_fkey ( id, pausado_em )
       `);
 
     // Filtros de período nativos resgatados

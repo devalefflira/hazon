@@ -151,10 +151,10 @@ export const orcamentosService = {
       .from('orcamentos_mestre')
       .select(`
         *,
-        usuarios ( id, nome ),
-        orcamento_itens (
+        usuarios!orcamentos_mestre_usuario_fkey ( id, nome ),
+        orcamento_itens!orcamento_itens_mestre_fkey (
           *,
-          produtos ( id, codprod, descricao, codbarra, unidade )
+          produtos!orcamento_itens_produto_fkey ( id, codprod, descricao, codbarra, unidade )
         )
       `)
       .order('created_at', { ascending: false });

@@ -11,13 +11,36 @@ if (!supabaseUrl || !supabaseAnonKey) {
 
 // Base da API, mantida exportada por compatibilidade com módulos que a importam
 export const apiBaseUrl = supabaseUrl.replace(/\/+$/, '');
+const chavePublica = supabaseAnonKey;
 
 // Sem sessão, as requisições seguem com a chave anon (papel anon).
 // Com sessão do Supabase Auth, o supabase-js envia o JWT do usuário (papel authenticated) automaticamente.
-export const supabase = createClient(apiBaseUrl, supabaseAnonKey, {
+export const supabaseAuth = createClient(apiBaseUrl, chavePublica, {
   auth: {
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: false,
   },
 });
+
+// Os services existentes usam este cliente após a inicialização da empresa.
+// A troca de empresa abre outro documento e nunca altera o contexto de um service em curso.
+export let supabase = supabaseAuth;
+
+export function criarClienteDaEmpresa(usuarioId: string, empresaId: string) {
+  return createClient(apiBaseUrl, chavePublica, {
+    global: { headers: { 'x-hazon-empresa': empresaId } },
+    accessToken: async () => {
+      const { data, error } = await supabaseAuth.auth.getSession();
+      if (error) throw error;
+      if (data.session?.user.id !== usuarioId) {
+        throw new Error('A sessão deste contexto de empresa foi encerrada.');
+      }
+      return data.session.access_token;
+    },
+  });
+}
+
+export function ativarClienteDaEmpresa(cliente: typeof supabaseAuth) {
+  supabase = cliente;
+}

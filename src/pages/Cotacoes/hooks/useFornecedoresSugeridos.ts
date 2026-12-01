@@ -19,7 +19,7 @@ export function useFornecedoresSugeridos(setoresIds: string[]) {
             razao_social,
             nome_fantasia,
             cnpj,
-            vendedores (
+            vendedores!vendedores_fornecedor_id_fkey (
               id,
               nome,
               telefone

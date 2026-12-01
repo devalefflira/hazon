@@ -1,119 +1,103 @@
-// src/lib/sessao/SessaoProvider.tsx
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { supabase } from '../supabaseClient';
 import { nativePushService } from '../../services/nativePushService';
+import { ativarClienteDaEmpresa, supabaseAuth } from '../supabaseClient';
+import { carregarSessaoDoUsuario, salvarUltimaEmpresa } from './carregarSessao';
+import type { SessaoCarregada } from './carregarSessao';
 import { SessaoContext } from './sessaoContext';
-import type { SessaoContextValue, UsuarioLogado } from './sessaoContext';
-import { carregarSessaoDoUsuario } from './carregarSessao';
+import type { SessaoContextValue } from './sessaoContext';
+
+type EstadoSessao =
+  | { status: 'carregando' | 'desconectado' }
+  | { status: 'erro'; mensagem: string }
+  | { status: 'pronto'; sessao: SessaoCarregada };
 
 export function SessaoProvider({ children }: { children: ReactNode }) {
-  const [usuario, setUsuario] = useState<UsuarioLogado | null>(null);
-  const [permissoes, setPermissoes] = useState<string[]>([]);
-  const [carregando, setCarregando] = useState(true);
+  const [estado, setEstado] = useState<EstadoSessao>({ status: 'carregando' });
+  const sessao = estado.status === 'pronto' ? estado.sessao : null;
+  const usuarioId = sessao?.usuario.id;
 
-  // Ao abrir o app: se existir sessão válida no Supabase Auth, recarrega usuário e permissões
   useEffect(() => {
     let ativo = true;
+    let usuarioSolicitado: string | null | undefined;
+    let tarefa: number | undefined;
 
-    const aplicarUsuario = async (userId: string | null) => {
-      if (!userId) {
-        if (ativo) {
-          setUsuario(null);
-          setPermissoes([]);
-        }
-        return;
-      }
-
+    const carregar = async (id: string, novoLogin: boolean) => {
       try {
-        const sessao = await carregarSessaoDoUsuario(userId);
-        if (!ativo) return;
-        setUsuario(sessao?.usuario ?? null);
-        setPermissoes(sessao?.permissoes ?? []);
-      } catch (err) {
-        console.error('Erro ao carregar sessão do usuário:', err);
-        if (ativo) {
-          setUsuario(null);
-          setPermissoes([]);
+        const resultado = await carregarSessaoDoUsuario(id);
+        if (!ativo || id !== usuarioSolicitado) return;
+        if (resultado) {
+          if (resultado.clienteEmpresa) ativarClienteDaEmpresa(resultado.clienteEmpresa);
+          setEstado({ status: 'pronto', sessao: resultado });
+          if (novoLogin && resultado.empresaAtiva) {
+            void nativePushService.solicitarPermissaoESalvar(id);
+          }
+        } else {
+          setEstado({ status: 'erro', mensagem: 'Esta conta não tem cadastro no Hazon. Fale com o administrador.' });
         }
+      } catch (erro) {
+        if (!ativo || id !== usuarioSolicitado) return;
+        console.error('Erro ao carregar a sessão do Hazon:', erro);
+        setEstado({ status: 'erro', mensagem: 'Não foi possível carregar suas empresas e permissões. Tente novamente.' });
       }
     };
 
-    supabase.auth
-      .getSession()
-      .then(({ data }) => aplicarUsuario(data.session?.user.id ?? null))
-      .catch((err) => console.error('Erro ao ler sessão:', err))
-      .finally(() => {
-        if (ativo) setCarregando(false);
-      });
+    const { data: { subscription } } = supabaseAuth.auth.onAuthStateChange((evento, novaSessao) => {
+      const id = novaSessao?.user.id ?? null;
+      if (!ativo || id === usuarioSolicitado) return;
 
-    // Sessão encerrada ou expirada (ex.: falha ao renovar o token): limpa o estado local
-    const { data: escuta } = supabase.auth.onAuthStateChange((evento, sessao) => {
-      if (evento === 'SIGNED_OUT' || !sessao) {
-        setUsuario(null);
-        setPermissoes([]);
+      window.clearTimeout(tarefa);
+      const usuarioAnterior = usuarioSolicitado;
+      usuarioSolicitado = id;
+
+      if (usuarioAnterior) {
+        setEstado({ status: 'carregando' });
+        window.location.reload();
+      } else if (id) {
+        setEstado({ status: 'carregando' });
+        // Executa as consultas depois de o callback de autenticação retornar.
+        tarefa = window.setTimeout(() => void carregar(id, evento === 'SIGNED_IN'), 0);
+      } else {
+        setEstado({ status: 'desconectado' });
       }
     });
 
     return () => {
       ativo = false;
-      escuta.subscription.unsubscribe();
+      window.clearTimeout(tarefa);
+      subscription.unsubscribe();
     };
   }, []);
 
-  // Inicialização do Service Worker nativo para Push
   useEffect(() => {
-    const registrarPush = async () => {
-      if (usuario?.id) {
-        await nativePushService.registrarServiceWorker();
-      }
-    };
+    if (usuarioId) void nativePushService.registrarServiceWorker();
+  }, [usuarioId]);
 
-    registrarPush();
-  }, [usuario?.id]);
+  const trocarEmpresa = useCallback((empresaId: string): boolean => {
+    if (!sessao?.empresas.some((empresa) => empresa.id === empresaId)) return false;
+    if (sessao.empresaAtiva?.id === empresaId) return true;
+    if (!salvarUltimaEmpresa(sessao.usuario.id, empresaId)) return false;
 
-  // Só expõe o usuário depois de carregar as permissões, para a tela inicial já nascer completa
-  const entrar = useCallback(async (novoUsuario: UsuarioLogado) => {
-    try {
-      await nativePushService.solicitarPermissaoESalvar(novoUsuario.id);
-    } catch (e) {
-      console.warn('Aviso push:', e);
-    }
-
-    let liberados: string[] = [];
-    try {
-      const { data } = await supabase
-        .from('usuario_permissoes')
-        .select('modulo_nome')
-        .eq('usuario_id', novoUsuario.id)
-        .eq('permitido', true);
-
-      liberados = (data || []).map((p: { modulo_nome: string }) => p.modulo_nome);
-    } catch (err) {
-      console.error('Erro ao buscar permissões do usuário:', err);
-      liberados = [];
-    }
-
-    setPermissoes(liberados);
-    setUsuario(novoUsuario);
-  }, []);
+    window.location.replace('/home');
+    return true;
+  }, [sessao]);
 
   const sair = useCallback(async () => {
-    if (usuario?.id) {
-      await nativePushService.desinscrever(usuario.id);
-    }
+    if (usuarioId) await nativePushService.desinscrever(usuarioId);
+    const { error } = await supabaseAuth.auth.signOut();
+    if (error) throw error;
+  }, [usuarioId]);
 
-    await supabase.auth.signOut();
-
-    setUsuario(null);
-    setPermissoes([]);
-    localStorage.removeItem('hazon_tela_ativa');
-  }, [usuario]);
-
-  const valor: SessaoContextValue = useMemo(
-    () => ({ usuario, permissoes, carregando, entrar, sair }),
-    [usuario, permissoes, carregando, entrar, sair]
-  );
+  const valor: SessaoContextValue = useMemo(() => ({
+    usuario: sessao?.usuario ?? null,
+    empresas: sessao?.empresas ?? [],
+    empresaAtiva: sessao?.empresaAtiva ?? null,
+    permissoes: sessao?.permissoes ?? [],
+    carregando: estado.status === 'carregando',
+    erro: estado.status === 'erro' ? estado.mensagem : null,
+    trocarEmpresa,
+    sair,
+  }), [sessao, estado, trocarEmpresa, sair]);
 
   return <SessaoContext.Provider value={valor}>{children}</SessaoContext.Provider>;
 }

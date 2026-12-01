@@ -24,8 +24,8 @@ export const ofertasService = {
       .from('ofertas_mestre')
       .select(`
         *,
-        usuarios:usuarios(nome),
-        oferta_itens(*, produtos:produtos(*))
+        usuarios!ofertas_mestre_usuario_fkey(nome),
+        oferta_itens!oferta_itens_mestre_fkey(*, produtos!oferta_itens_produto_fkey(*))
       `)
       .order('created_at', { ascending: false });
 
@@ -246,16 +246,16 @@ export const ofertasService = {
         preco_custo,
         preco_venda,
         preco_concorrente,
-        pesquisa_precos_mestre!inner (
+        pesquisa_precos_mestre!pesquisa_precos_itens_mestre_fkey!inner (
           id,
           codigo_customizado,
           data_registro,
           enviado_para_ofertas,
-          pesquisa_precos_concorrentes (
+          pesquisa_precos_concorrentes!pesquisa_precos_mestre_concorrente_fkey (
             nome_fantasia
           )
         ),
-        produtos (
+        produtos!pesquisa_precos_itens_produto_fkey (
           id,
           codprod,
           descricao,

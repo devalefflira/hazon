@@ -1,5 +1,5 @@
 // src/services/nativePushService.ts
-import { supabase } from '../lib/supabaseClient';
+import { supabaseAuth } from '../lib/supabaseClient';
 
 // Substitua pela sua VAPID Public Key gerada no Passo 2
 const VAPID_PUBLIC_KEY = 'BKa9RyWsImQSklphTacLPfQteVWC6lbGetiZakdJ6PP7m4_yBt-qAX-CFRsrv_KXD1HXSQ5ml3RbgyosHAyMe-E';
@@ -65,7 +65,7 @@ export const nativePushService = {
       }
 
       // Salva ou atualiza a assinatura diretamente na tabela do Supabase
-      const { error } = await supabase
+      const { error } = await supabaseAuth
         .from('web_push_subscriptions')
         .upsert(
           {
@@ -93,13 +93,13 @@ export const nativePushService = {
 
  async desinscrever(usuarioId: string): Promise<void> {
     try {
-      if ('serviceWorker' in navigator) {
-        const reg = await navigator.serviceWorker.ready;
-        const sub = await reg.pushManager.getSubscription();
+      if ('serviceWorker' in navigator && 'PushManager' in window) {
+        const reg = await navigator.serviceWorker.getRegistration('/');
+        const sub = await reg?.pushManager.getSubscription();
         if (sub) {
           const endpoint = sub.endpoint;
           await sub.unsubscribe();
-          await supabase
+          await supabaseAuth
             .from('web_push_subscriptions')
             .delete()
             .match({ endpoint, usuario_id: usuarioId });

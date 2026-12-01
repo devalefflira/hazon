@@ -1,53 +1,42 @@
-// Arquivo: src/pages/Permissoes/index.tsx
 import { useState, useEffect } from 'react';
 import { permissoesService, LISTA_MODULOS_SISTEMA } from './services/permissoesService';
+import { usuariosService } from '../Usuarios/services/usuariosService';
+import type { UsuarioGestao } from '../Usuarios/services/usuariosService';
+import { useSessao } from '../../lib/sessao/useSessao';
 
 interface PermissoesProps {
   onVoltarParaHome: () => void;
 }
 
 export default function Permissoes({ onVoltarParaHome }: PermissoesProps) {
-  const [usuarios, setUsuarios] = useState<any[]>([]);
-  const [usuarioSelecionadoId, setUsuarioSelecionadoId] = useState<string>('');
+  const empresaId = useSessao().empresaAtiva?.id;
+  const [usuarios, setUsuarios] = useState<UsuarioGestao[]>([]);
+  const [usuarioSelecionadoId, setUsuarioSelecionadoId] = useState('');
   const [modulosAtivos, setModulosAtivos] = useState<string[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState('');
 
   useEffect(() => {
-    carregarUsuarios();
-  }, []);
-
-  const carregarUsuarios = async () => {
-    try {
-      setLoading(true);
-      const lista = await permissoesService.listarUsuarios();
-      setUsuarios(lista);
-      if (lista.length > 0) {
-        setUsuarioSelecionadoId(lista[0].id);
-        carregarPermissoesDoUsuario(lista[0].id);
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const carregarPermissoesDoUsuario = async (uId: string) => {
-    try {
-      setLoading(true);
-      const liberados = await permissoesService.buscarPermissoesUsuario(uId);
-      setModulosAtivos(liberados);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
+    let ativo = true;
+    void usuariosService.carregarGestao().then(({ usuarios: lista }) => {
+      if (!ativo) return;
+      const habilitados = lista.filter((u) => !u.acesso_integral && u.empresas.some((e) => e.id === empresaId));
+      setUsuarios(habilitados);
+      setUsuarioSelecionadoId(habilitados[0]?.id ?? '');
+      setModulosAtivos(habilitados[0]?.empresas.find((e) => e.id === empresaId)?.modulos ?? []);
+    }).catch(() => {
+      if (ativo) setErro('Não foi possível carregar as permissões.');
+    }).finally(() => {
+      if (ativo) setLoading(false);
+    });
+    return () => { ativo = false; };
+  }, [empresaId]);
 
   const handleTrocarUsuario = (uId: string) => {
     setUsuarioSelecionadoId(uId);
-    carregarPermissoesDoUsuario(uId);
+    const acesso = usuarios.find((u) => u.id === uId)?.empresas.find((e) => e.id === empresaId);
+    setModulosAtivos(acesso?.modulos ?? []);
   };
 
   const handleToggleModulo = (modulo: string) => {
@@ -61,9 +50,12 @@ export default function Permissoes({ onVoltarParaHome }: PermissoesProps) {
     try {
       setSalvando(true);
       await permissoesService.salvarPermissoesUsuario(usuarioSelecionadoId, modulosAtivos);
+      setUsuarios((lista) => lista.map((u) => u.id === usuarioSelecionadoId
+        ? { ...u, empresas: u.empresas.map((e) => e.id === empresaId ? { ...e, modulos: modulosAtivos } : e) }
+        : u));
       alert('Permissões do usuário atualizadas com sucesso!');
     } catch (err) {
-      alert('Erro ao salvar permissões do usuário.');
+      alert(err instanceof Error ? err.message : 'Erro ao salvar permissões do usuário.');
     } finally {
       setSalvando(false);
     }
@@ -88,10 +80,12 @@ export default function Permissoes({ onVoltarParaHome }: PermissoesProps) {
         <div className="flex flex-col gap-1 bg-gray-50 p-3.5 border border-gray-200 rounded-2xl">
           <label className="text-[10px] font-bold text-gray-500 uppercase px-1">Selecione o Usuário</label>
           <select
+            disabled={loading || salvando || usuarios.length === 0}
             value={usuarioSelecionadoId}
             onChange={(e) => handleTrocarUsuario(e.target.value)}
             className="w-full h-11 text-xs bg-white border border-gray-200 px-3 rounded-xl font-bold text-gray-800 uppercase focus:outline-none focus:border-[#09797a]"
           >
+            {usuarios.length === 0 && <option value="">Nenhum usuário habilitado</option>}
             {usuarios.map((u) => (
               <option key={u.id} value={u.id}>
                 {u.nome.toUpperCase()} ({u.setor || 'Sem setor'})
@@ -104,16 +98,17 @@ export default function Permissoes({ onVoltarParaHome }: PermissoesProps) {
         <div className="flex-1 flex flex-col gap-2">
           <span className="text-[10px] font-black text-gray-400 uppercase px-1">Módulos Liberados no Sistema</span>
 
-          {loading ? (
+          {erro ? <p role="alert" className="text-sm text-red-700">{erro}</p> : loading ? (
             <div className="text-center py-10 text-xs font-bold text-gray-400 uppercase">Buscando permissões...</div>
           ) : (
             <div className="grid grid-cols-2 gap-2 overflow-y-auto max-h-[50vh] pr-1">
-              {LISTA_MODULOS_SISTEMA.map((modulo: string) => {
+              {LISTA_MODULOS_SISTEMA.filter((m) => m !== 'Usuarios' && m !== 'Permissoes').map((modulo: string) => {
                 const ativo = modulosAtivos.includes(modulo);
                 return (
                   <button
                     key={modulo}
                     type="button"
+                    disabled={salvando || !usuarioSelecionadoId}
                     onClick={() => handleToggleModulo(modulo)}
                     className={`p-3 rounded-2xl border text-left flex justify-between items-center transition-all ${
                       ativo

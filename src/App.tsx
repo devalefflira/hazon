@@ -60,13 +60,49 @@ const AlmoxarifadoPage = lazy(() =>
  * Recebe o usuário por função para manter as props tipadas como UsuarioLogado.
  */
 function RotaProtegida({ children }: { children: (usuario: UsuarioLogado) => ReactNode }) {
-  const { usuario, permissoes, carregando } = useSessao();
+  const { usuario, empresaAtiva, permissoes, carregando, erro } = useSessao();
   const { pathname } = useLocation();
 
   if (carregando) return <LoadingScreen />;
+  if (erro) return <EstadoAcesso mensagem={erro} />;
   if (!usuario) return <Navigate to="/login" replace />;
+  if (!empresaAtiva) return <EstadoAcesso />;
   if (!temAcesso(pathname, permissoes)) return <AcessoNegado />;
   return <>{children(usuario)}</>;
+}
+
+function EstadoAcesso({ mensagem }: { mensagem?: string }) {
+  const { sair } = useSessao();
+  const { mostrarAviso } = useToast();
+
+  return (
+    <div className="min-h-dvh flex items-center justify-center bg-slate-100 p-4 dark:bg-slate-950">
+      <section className="w-full max-w-md rounded-3xl bg-white p-6 shadow-sm dark:bg-slate-900">
+        <h1 className="text-lg font-black text-slate-800 dark:text-slate-100">
+          {mensagem ? 'Sessão indisponível' : 'Acesso à empresa pendente'}
+        </h1>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+          {mensagem ?? 'Peça ao administrador do Grupo BV para habilitar uma empresa para a sua conta.'}
+        </p>
+        <div className="mt-5 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="min-h-11 rounded-xl bg-[#09797a] px-4 text-sm font-bold text-white hover:bg-[#075f60] active:scale-95 transition-all"
+          >
+            Tentar novamente
+          </button>
+          <button
+            type="button"
+            onClick={() => void sair().catch(() => mostrarAviso('Não foi possível encerrar a sessão.', 'aviso'))}
+            className="min-h-11 rounded-xl border border-slate-200 px-4 text-sm font-bold text-slate-700 active:scale-95 transition-all dark:border-slate-700 dark:text-slate-200"
+          >
+            Sair
+          </button>
+        </div>
+      </section>
+    </div>
+  );
 }
 
 /** Avisa que o módulo não está liberado e devolve o usuário para a Home. */
@@ -101,21 +137,26 @@ function RaizRota() {
 }
 
 function LoginRota() {
-  const { usuario, entrar, carregando } = useSessao();
+  const { usuario, carregando, erro } = useSessao();
   if (carregando) return <LoadingScreen />;
+  if (erro) return <EstadoAcesso mensagem={erro} />;
   if (usuario) return <Navigate to="/home" replace />;
-  return <Login onLoginSuccess={(novo: UsuarioLogado) => entrar(novo)} />;
+  return <Login />;
 }
 
 function RotasHazon() {
   const navigate = useNavigate();
-  const { usuario, permissoes, sair } = useSessao();
+  const { permissoes, sair } = useSessao();
+  const { mostrarAviso } = useToast();
 
   const voltarParaHome = () => navigate('/home');
 
   const sairEIrParaLogin = async () => {
-    await sair();
-    navigate('/login', { replace: true });
+    try {
+      await sair();
+    } catch {
+      mostrarAviso('Não foi possível encerrar a sessão.', 'aviso');
+    }
   };
 
   return (
@@ -379,10 +420,13 @@ function RotasHazon() {
           </RotaProtegida>
         }
       />
-      {/* Nota de Falta não exige sessão na versão atual, mantido igual ao comportamento anterior */}
       <Route
         path="/nota-falta"
-        element={<NotaFalta onVoltarParaHome={voltarParaHome} usuarioLogado={usuario} />}
+        element={
+          <RotaProtegida>
+            {(u) => <NotaFalta onVoltarParaHome={voltarParaHome} usuarioLogado={u} />}
+          </RotaProtegida>
+        }
       />
 
       </Route>
@@ -393,12 +437,13 @@ function RotasHazon() {
 }
 
 export default function App() {
+  const { empresaAtiva } = useSessao();
   return (
     <>
       <Suspense fallback={<LoadingScreen />}>
         <RotasHazon />
       </Suspense>
-      <PaletaBuscaGlobal />
+      {empresaAtiva && <PaletaBuscaGlobal />}
     </>
   );
 }

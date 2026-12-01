@@ -8,9 +8,9 @@ export const conferenciasService = {
       .from("conferencias_mestre")
       .select(`
         *,
-        fornecedor:fornecedores(*),
-        usuario:usuarios(nome),
-        conferencia_itens(*, produto:produtos(descricao))
+        fornecedor:fornecedores!conferencias_mestre_fornecedor_avulso_fkey(*),
+        usuario:usuarios!conferencias_mestre_usuario_fkey(nome),
+        conferencia_itens!conferencia_itens_mestre_fkey(*, produto:produtos!conferencia_itens_produto_id_fkey(descricao))
       `)
       .order("created_at", { ascending: false });
 

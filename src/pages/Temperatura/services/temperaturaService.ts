@@ -33,8 +33,8 @@ export const temperaturaService = {
       .from('temperatura_afericoes')
       .select(`
         *,
-        usuarios ( nome ),
-        temperatura_equipamentos ( nome, tipo_item )
+        usuarios!temperatura_afericoes_user_fkey ( nome ),
+        temperatura_equipamentos!temperatura_afericoes_equip_fkey ( nome, tipo_item )
       `)
       .order('created_at', { ascending: false }) as any;
 

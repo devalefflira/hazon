@@ -67,7 +67,7 @@ export const almoxarifadoService = {
       .from('almoxarifado_controles')
       .select(`
         *,
-        item:almoxarifado_itens(*),
+        item:almoxarifado_itens!almoxarifado_controles_item_fkey(*),
         encarregado:usuarios!almoxarifado_controles_encarregado_fkey(id, nome, setor),
         responsavel_recebimento:usuarios!almoxarifado_controles_recebimento_fkey(id, nome)
       `)

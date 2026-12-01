@@ -32,8 +32,8 @@ interface FiltroResolvido {
 const COLUNAS_LISTAGEM_FLUXOS = `
   *,
   criador:usuarios!recebimento_fluxos_criador_fkey(nome),
-  fornecedor:fornecedores(razao_social, nome_fantasia),
-  recebimento_fases(
+  fornecedor:fornecedores!recebimento_fluxos_fornecedor_fkey(razao_social, nome_fantasia),
+  recebimento_fases!recebimento_fases_fluxo_fkey(
     id,
     fluxo_id,
     ordem_fase,
@@ -46,7 +46,7 @@ const COLUNAS_LISTAGEM_FLUXOS = `
     tempo_restante_segundos,
     link_relatorio,
     observacoes,
-    usuario:usuarios(nome)
+    usuario:usuarios!recebimento_fases_usuario_fkey(nome)
   )
 `;
 
@@ -317,8 +317,8 @@ export const recebimentoService = {
       .select(`
         *,
         criador:usuarios!recebimento_fluxos_criador_fkey(nome),
-        fornecedor:fornecedores(razao_social, nome_fantasia),
-        recebimento_fases(
+        fornecedor:fornecedores!recebimento_fluxos_fornecedor_fkey(razao_social, nome_fantasia),
+        recebimento_fases!recebimento_fases_fluxo_fkey(
           id,
           fluxo_id,
           ordem_fase,
@@ -331,7 +331,7 @@ export const recebimentoService = {
           tempo_restante_segundos,
           link_relatorio,
           observacoes,
-          usuario:usuarios(nome)
+          usuario:usuarios!recebimento_fases_usuario_fkey(nome)
         )
       `)
       .gte('fase_atual', 4)

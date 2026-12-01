@@ -51,14 +51,14 @@ export const consumoLojaService = {
         observacao,
         finalidade,
         produto_produzido,
-        produtos (
+        produtos!consumo_loja_itens_produto_fkey (
           codprod,
           descricao
         ),
-        consumo_loja_mestre!inner (
+        consumo_loja_mestre!consumo_loja_itens_mestre_fkey!inner (
           data_registro,
           hora_registro,
-          usuarios (
+          usuarios!consumo_loja_mestre_usuario_fkey (
             nome
           )
         )
@@ -84,13 +84,13 @@ export const consumoLojaService = {
           observacao,
           data_registro,
           hora_registro,
-          produtos (
+          produtos!avarias_produto_fkey (
             codprod,
             descricao,
             unidade,
             departamento
           ),
-          usuarios (
+          usuarios!avarias_usuario_fkey (
             nome
           )
         `)
@@ -276,7 +276,7 @@ export const consumoLojaService = {
         valor_limite,
         created_at,
         updated_at,
-        usuarios ( nome )
+        usuarios!consumo_loja_limites_usuario_fkey ( nome )
       `)
       .eq('ano_mes', anoMes);
 
@@ -385,7 +385,7 @@ export const consumoLojaService = {
         valor_novo,
         data_alteracao,
         hora_alteracao,
-        usuarios ( nome )
+        usuarios!consumo_loja_limites_historico_usuario_fkey ( nome )
       `)
       .order('created_at', { ascending: false });
 

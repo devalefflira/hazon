@@ -1,4 +1,4 @@
-import { supabase } from '../../../lib/supabaseClient';
+import { supabase, supabaseAuth } from '../../../lib/supabaseClient';
 import type { PedidoMestreDTO, PedidoItemDTO, EnviarPedidoVendedorPayload } from '../types/pedidos.types';
 
 // Retorno da função pública pedido_publico_obter (acesso só por token)
@@ -23,10 +23,10 @@ export const pedidosService = {
       .from('pedidos_mestre')
       .select(`
         id, codigo_customizado, cotacao_mestre_id, fornecedor_id, vendedor_id, comprador_id, status, token_acesso, formalizado_em, created_at,
-        fornecedores:fornecedor_id ( nome_fantasia ),
-        vendedores:vendedor_id ( nome ),
-        usuarios:comprador_id ( nome ),
-        pedido_itens ( count )
+        fornecedores!pedidos_mestre_forn_fkey ( nome_fantasia ),
+        vendedores!pedidos_mestre_vend_fkey ( nome ),
+        usuarios!pedidos_mestre_comprador_fkey ( nome ),
+        pedido_itens!pedido_itens_mestre_fkey ( count )
       `)
       .order('created_at', { ascending: false });
 
@@ -56,9 +56,8 @@ export const pedidosService = {
       .from('pedido_itens')
       .select(`
         id, pedido_mestre_id, produto_id, preco_unitario, quantidade_solicitada,
-        produtos:produto_id (
-          descricao, codigo_barras,
-          unidades_medida:unidade_medida_id ( sigla )
+        produtos!produto_id (
+          descricao, codbarra, unidade
         )
       `)
       .eq('pedido_mestre_id', pedidoId);
@@ -68,23 +67,13 @@ export const pedidosService = {
     return (data || []).map((i: any) => {
       const prod = i.produtos;
       
-      // Tratamento defensivo caso unidades_medida venha como objeto ou array de 1 posição
-      let siglaUnidade = 'UN';
-      if (prod?.unidades_medida) {
-        if (Array.isArray(prod.unidades_medida)) {
-          siglaUnidade = prod.unidades_medida[0]?.sigla || 'UN';
-        } else {
-          siglaUnidade = prod.unidades_medida.sigla || 'UN';
-        }
-      }
-
       return {
         id: String(i.id),
         pedido_mestre_id: String(i.pedido_mestre_id),
         produto_id: String(i.produto_id),
         produto_descricao: String(prod?.descricao || 'Produto não identificado'),
-        produto_codigo_barras: prod?.codigo_barras ? String(prod.codigo_barras) : null,
-        produto_unidade_medida: siglaUnidade,
+        produto_codigo_barras: prod?.codbarra ? String(prod.codbarra) : null,
+        produto_unidade_medida: prod?.unidade || 'UN',
         preco_unitario: Number(i.preco_unitario || 0),
         quantidade_solicitada: Number(i.quantidade_solicitada || 0)
       };
@@ -119,7 +108,7 @@ export const pedidosService = {
   async obterPedidoPublicoPorToken(token: string): Promise<PedidoPublico> {
     if (!token) throw new Error('Link de pedido inválido ou inexistente.');
 
-    const { data, error } = await supabase.rpc('pedido_publico_obter', { p_token: token });
+    const { data, error } = await supabaseAuth.rpc('pedido_publico_obter', { p_token: token });
     if (error) throw new Error(error.message);
 
     return data as unknown as PedidoPublico;
@@ -127,7 +116,7 @@ export const pedidosService = {
 
   // Etapa 2 -> Etapa 3: Vendedor valida externamente e encerra o ciclo de vida (validação no banco)
   async formalizarPedidoViaToken(token: string): Promise<void> {
-    const { error } = await supabase.rpc('pedido_publico_formalizar', { p_token: token });
+    const { error } = await supabaseAuth.rpc('pedido_publico_formalizar', { p_token: token });
     if (error) throw new Error(error.message);
   }
 };

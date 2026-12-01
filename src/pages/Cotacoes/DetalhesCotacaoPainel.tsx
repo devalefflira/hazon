@@ -35,7 +35,7 @@ export function DetalhesCotacaoPainel({ cotacaoId, onVoltar, onSucesso }: Detalh
         setLoading(true);
         const { data: mestre, error: errMestre } = await supabase
           .from('cotacoes_mestre')
-          .select(`id, status, created_at, usuarios:comprador_id ( nome )`)
+          .select(`id, status, created_at, usuarios!cotacoes_mestre_comprador_id_fkey ( nome )`)
           .eq('id', cotacaoId)
           .single();
 
@@ -44,7 +44,7 @@ export function DetalhesCotacaoPainel({ cotacaoId, onVoltar, onSucesso }: Detalh
 
         const { data: itensVinculados, error: errItens } = await supabase
           .from('cotacoes_itens_vinculados')
-          .select(`notas_falta ( id, produtos ( id, descricao, codigo_barras ) )`)
+          .select(`notas_falta!cotacoes_itens_vinculados_nota_fkey ( id, produtos!notas_falta_produto_id_fkey ( id, descricao, codigo_barras:codbarra ) )`)
           .eq('cotacao_mestre_id', cotacaoId);
 
         if (errItens) throw errItens;
@@ -63,9 +63,9 @@ export function DetalhesCotacaoPainel({ cotacaoId, onVoltar, onSucesso }: Detalh
             .from('cotacoes_respostas_itens')
             .select(`
               id, produto_id, preco_ofertado,
-              vinculo:cotacao_fornecedor_id (
+              vinculo:cotacoes_fornecedores_vinculados!cotacoes_respostas_itens_vinculo_fkey (
                 prazo_entrega_dias, condicoes_pagamento,
-                fornecedores ( nome_fantasia )
+                fornecedores!cotacoes_fornecedores_vinculados_forn_fkey ( nome_fantasia )
               )
             `)
             .in('cotacao_fornecedor_id', listaIdsVinculos);

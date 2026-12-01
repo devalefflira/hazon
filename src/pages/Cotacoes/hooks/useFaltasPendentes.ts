@@ -43,7 +43,7 @@ export function useFaltasPendentes() {
           status_cotacao,
           quantidade_restante,
           unidade_restante,
-          produtos (
+          produtos!notas_falta_produto_id_fkey (
             id,
             codprod,
             descricao,
@@ -53,7 +53,7 @@ export function useFaltasPendentes() {
             secao,
             categoria
           ),
-          motivos_falta (
+          motivos_falta!notas_falta_motivo_falta_id_fkey (
             descricao
           )
         `)

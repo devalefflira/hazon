@@ -191,10 +191,10 @@ function mapearCiclo(c: any): CicloVencimento {
 const SELECT_CICLO = `
   id, codigo_customizado, origem, item_origem_id, produto_id, lote, data_validade, quantidade,
   custo_unitario, preco_venda, status, iniciado_em, finalizado_em, desfecho, observacao_final,
-  produtos ( ${CAMPOS_PRODUTO} ),
+  produtos!vencimentos_ciclos_produto_fkey ( ${CAMPOS_PRODUTO} ),
   iniciador:usuarios!vencimentos_ciclos_iniciado_por_fkey ( nome ),
   finalizador:usuarios!vencimentos_ciclos_finalizado_por_fkey ( nome ),
-  vencimentos_acoes ( *, usuarios ( nome ), fornecedores ( nome_fantasia, razao_social ) )
+  vencimentos_acoes!vencimentos_acoes_ciclo_fkey ( *, usuarios!vencimentos_acoes_usuario_fkey ( nome ), fornecedores!vencimentos_acoes_fornecedor_fkey ( nome_fantasia, razao_social ) )
 `;
 
 export const vencimentosService = {
@@ -237,7 +237,7 @@ export const vencimentosService = {
       }])
       // Colunas explícitas: usuarios.senha_hash não é legível por authenticated (SQL 07),
       // e pedir usuarios(*) faz o PostgREST recusar (403) e desfazer o insert.
-      .select(`id, codigo_customizado, produtos ( ${CAMPOS_PRODUTO} ), usuarios ( id, nome )`)
+      .select(`id, codigo_customizado, produtos!vencimentos_controle_produto_fkey ( ${CAMPOS_PRODUTO} ), usuarios!vencimentos_controle_usuario_fkey ( id, nome )`)
       .single();
 
     if (error) {
@@ -324,7 +324,7 @@ export const vencimentosService = {
     // 4.1. Busca leituras registradas
     const { data: leituras } = await supabase
       .from('notificacoes_leituras')
-      .select('item_id, usuario_id, data_visualizacao, hora_visualizacao, usuarios ( nome )');
+      .select('item_id, usuario_id, data_visualizacao, hora_visualizacao, usuarios!notificacoes_leituras_usuario_fkey ( nome )');
 
     const mapaLeituras: Record<string, any> = {};
     (leituras || []).forEach((l: any) => {
@@ -337,8 +337,8 @@ export const vencimentosService = {
       .from('vencimentos_controle')
       .select(`
         id, codigo_customizado, produto_id, lote, data_validade, quantidade, origem, created_at,
-        produtos ( ${CAMPOS_PRODUTO} ),
-        usuarios ( id, nome )
+        produtos!vencimentos_controle_produto_fkey ( ${CAMPOS_PRODUTO} ),
+        usuarios!vencimentos_controle_usuario_fkey ( id, nome )
       `);
 
     // 4.3. Busca do módulo de Inventário
@@ -346,8 +346,8 @@ export const vencimentosService = {
       .from('inventario_itens')
       .select(`
         id, produto_id, lote, data_validade, quantidade_contabilizada,
-        inventarios ( id, created_at, data_registro, hora_registro, usuarios ( id, nome ) ),
-        produtos ( ${CAMPOS_PRODUTO} )
+        inventarios!inventario_itens_inventario_id_fkey ( id, created_at, data_registro, hora_registro, usuarios!inventarios_usuario_id_fkey ( id, nome ) ),
+        produtos!inventario_itens_produto_id_fkey ( ${CAMPOS_PRODUTO} )
       `)
       .not('data_validade', 'is', null);
 
@@ -356,8 +356,8 @@ export const vencimentosService = {
       .from('conferencia_itens')
       .select(`
         id, produto_id, lote, data_validade, quantidade_contada, created_at,
-        conferencias_mestre ( id, created_at, data_conferencia, hora_conferencia, usuarios ( id, nome ) ),
-        produtos ( ${CAMPOS_PRODUTO} )
+        conferencias_mestre!conferencia_itens_mestre_fkey ( id, created_at, data_conferencia, hora_conferencia, usuarios!conferencias_mestre_usuario_fkey ( id, nome ) ),
+        produtos!conferencia_itens_produto_id_fkey ( ${CAMPOS_PRODUTO} )
       `)
       .not('data_validade', 'is', null);
 
