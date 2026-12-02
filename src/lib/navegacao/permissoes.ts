@@ -18,6 +18,7 @@ export const CHAVE_PERMISSAO_POR_ROTA: Record<string, string | null> = {
   '/cotacoes': 'Cotacoes',
   '/pesquisa-precos': 'PesquisaPrecos',
   '/assistente-precificacao': 'AssistentePrecificacao',
+  '/receitas': 'Receitas',
   '/auditoria-precificacao': 'AuditoriaPrecificacao',
   '/ofertas': 'Ofertas',
   '/clientes': 'Clientes',

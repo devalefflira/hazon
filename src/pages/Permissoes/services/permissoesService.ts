@@ -26,6 +26,7 @@ export const LISTA_MODULOS_SISTEMA = [
   'Trocas',
   'ConsumoLoja',
   'PesquisaPrecos',
+  'Receitas',
   'AssistentePrecificacao',
   'AuditoriaPrecificacao',
   'Organograma'

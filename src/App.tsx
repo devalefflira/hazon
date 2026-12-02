@@ -44,6 +44,7 @@ const Notificacoes = lazy(() => import('./pages/Notificacoes'));
 const Trocas = lazy(() => import('./pages/Trocas'));
 const PesquisaPrecos = lazy(() => import('./pages/PesquisaPrecos'));
 const AssistentePrecificacao = lazy(() => import('./pages/AssistentePrecificacao'));
+const Receitas = lazy(() => import('./pages/Receitas'));
 const AuditoriaPrecificacao = lazy(() => import('./pages/AuditoriaPrecificacao'));
 const Encartes = lazy(() => import('./pages/Encartes'));
 const Solicitacoes = lazy(() => import('./pages/Solicitacoes'));
@@ -257,6 +258,10 @@ function RotasHazon() {
             )}
           </RotaProtegida>
         }
+      />
+      <Route
+        path="/receitas"
+        element={<RotaProtegida>{() => <Receitas onVoltarParaHome={voltarParaHome} />}</RotaProtegida>}
       />
       <Route
         path="/assistente-precificacao"
