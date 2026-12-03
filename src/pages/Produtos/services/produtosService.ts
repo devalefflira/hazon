@@ -121,29 +121,37 @@ export const produtosService = {
     return this.cadastrarProduto(payload);
   },
 
-  async importarMassaProdutos(produtos: CriarProdutoPayload[]): Promise<void> {
-    const payloadFormatado = produtos.map(p => {
-      const códigoBarraFinal = p.codbarra || p.codigo_barras || p.ean || null;
-      const departamentoFinal = p.departamento || p.setor_id || p.setor || null;
-      const secaoFinal = p.secao || p.subsetor_id || p.subsetor || null;
-
-      return {
-        codprod: String(p.codprod || Date.now()).trim(),
-        descricao: String(p.descricao).trim().toUpperCase(),
-        codbarra: códigoBarraFinal ? String(códigoBarraFinal).trim() : null,
-        unidade: p.unidade || p.unidade_medida_id ? String(p.unidade || p.unidade_medida_id).trim().toUpperCase() : 'UN',
-        custoreal: Number(p.custoreal) || 0,
-        pvenda: Number(p.pvenda) || 0,
-        departamento: departamentoFinal ? String(departamentoFinal).trim().toUpperCase() : null,
-        secao: secaoFinal ? String(secaoFinal).trim().toUpperCase() : null,
-        categoria: p.categoria ? String(p.categoria).trim().toUpperCase() : null
-      };
-    });
-
-    const { error } = await supabase
-      .from('produtos')
-      .upsert(payloadFormatado, { onConflict: 'codprod' });
-
-    if (error) throw error;
-  }
+  async importarMassaProdutos(
+    produtos: CriarProdutoPayload[],
+    onProgresso: (processados: number) => void,
+  ): Promise<number> {
+    const tamanhoLote = 400;
+    let processados = 0;
+    for (let inicio = 0; inicio < produtos.length; inicio += tamanhoLote) {
+      const lote = produtos.slice(inicio, inicio + tamanhoLote).map((p) => ({
+        codprod: p.codprod,
+        descricao: p.descricao,
+        codbarra: p.codbarra || p.codigo_barras || p.ean,
+        unidade: p.unidade || p.unidade_medida_id,
+        custoreal: p.custoreal,
+        pvenda: p.pvenda,
+        departamento: p.departamento || p.setor_id || p.setor,
+        secao: p.secao || p.subsetor_id || p.subsetor,
+        categoria: p.categoria,
+      }));
+      const { data, error } = await supabase.rpc('importar_catalogo_produtos', { p_produtos: lote });
+      if (error) {
+        if (error.code === 'PGRST202') {
+          throw new Error('A migração do catálogo compartilhado ainda precisa ser aplicada no Supabase.');
+        }
+        throw new Error(error.message);
+      }
+      if (typeof data !== 'number' || data !== lote.length) {
+        throw new Error('O banco não confirmou todos os produtos do lote.');
+      }
+      processados += data;
+      onProgresso(processados);
+    }
+    return processados;
+  },
 };

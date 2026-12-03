@@ -145,10 +145,10 @@ export const precificacaoService = {
   /** Atualiza o preço de venda no cadastro de produtos e registra o histórico do ajuste. */
   async aplicarAjustes(ajustes: AjusteAplicado[]): Promise<void> {
     for (const aj of ajustes) {
-      const { error: errProduto } = await supabase
-        .from('produtos')
-        .update({ pvenda: aj.preco_novo, updated_at: new Date().toISOString() })
-        .eq('id', aj.produto_id);
+      const { error: errProduto } = await supabase.rpc('atualizar_preco_catalogo', {
+        p_produto: aj.produto_id,
+        p_valor: aj.preco_novo,
+      });
       if (errProduto) throw errProduto;
     }
 
