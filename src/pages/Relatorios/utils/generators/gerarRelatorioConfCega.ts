@@ -1,6 +1,7 @@
 import { gerarHtmlBaseRelatorio, abrirPdfEmNovaAba } from "../pdfBaseTemplate";
+import type { ContextoRelatorio } from "../pdfBaseTemplate";
 
-export function gerarRelatorioConfCega(dados: any[], dataInicio: string, dataFim: string) {
+export function gerarRelatorioConfCega(dados: any[], contexto: ContextoRelatorio) {
   const total = dados.length;
   const concluidas = dados.filter((c) => c.status === "Finalizada" || c.status === "Concluída").length;
 
@@ -39,6 +40,6 @@ export function gerarRelatorioConfCega(dados: any[], dataInicio: string, dataFim
   abrirPdfEmNovaAba(gerarHtmlBaseRelatorio({
     titulo: "RELATÓRIO DE CONFERÊNCIA CEGA DE RECEBIMENTO",
     subtitulo: "Auditoria de Entradas e Divergências de Mercadorias",
-    dataInicio, dataFim, kpisHtml, conteudoHtml
+    ...contexto, kpisHtml, conteudoHtml
   }));
 }

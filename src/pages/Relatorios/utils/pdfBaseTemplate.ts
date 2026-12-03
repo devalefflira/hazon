@@ -1,10 +1,14 @@
 // src/pages/Relatorios/utils/pdfBaseTemplate.ts
 
-interface BaseTemplateOptions {
-  titulo: string;
-  subtitulo?: string;
+export interface ContextoRelatorio {
+  empresaNome: string;
   dataInicio: string;
   dataFim: string;
+}
+
+interface BaseTemplateOptions extends ContextoRelatorio {
+  titulo: string;
+  subtitulo?: string;
   kpisHtml: string;
   conteudoHtml: string;
 }
@@ -12,12 +16,14 @@ interface BaseTemplateOptions {
 export function gerarHtmlBaseRelatorio({
   titulo,
   subtitulo = "Suporte à Auditoria e Tomada de Decisão",
+  empresaNome,
   dataInicio,
   dataFim,
   kpisHtml,
   conteudoHtml,
 }: BaseTemplateOptions): string {
   const dataEmissao = new Date().toLocaleString("pt-BR");
+  const empresaHtml = empresaNome.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
   return `
   <!DOCTYPE html>
@@ -55,6 +61,11 @@ export function gerarHtmlBaseRelatorio({
         font-weight: 800;
         color: #0f766e;
         letter-spacing: -0.5px;
+      }
+      .report-company {
+        font-weight: 700;
+        color: #0f172a;
+        overflow-wrap: anywhere;
       }
       .report-title {
         font-size: 14px;
@@ -153,6 +164,7 @@ export function gerarHtmlBaseRelatorio({
     <div class="header-container">
       <div>
         <div class="logo-title">HAZON ERP</div>
+        <div class="report-company">Empresa: ${empresaHtml}</div>
         <div class="report-title">${titulo}</div>
         <div class="report-subtitle">${subtitulo}</div>
       </div>

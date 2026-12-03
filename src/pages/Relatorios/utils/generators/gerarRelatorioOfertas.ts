@@ -1,6 +1,7 @@
 import { gerarHtmlBaseRelatorio, abrirPdfEmNovaAba } from "../pdfBaseTemplate";
+import type { ContextoRelatorio } from "../pdfBaseTemplate";
 
-export function gerarRelatorioOfertas(dados: any[], dataInicio: string, dataFim: string) {
+export function gerarRelatorioOfertas(dados: any[], contexto: ContextoRelatorio) {
   const total = dados.length;
 
   const kpisHtml = `
@@ -37,6 +38,6 @@ export function gerarRelatorioOfertas(dados: any[], dataInicio: string, dataFim:
   abrirPdfEmNovaAba(gerarHtmlBaseRelatorio({
     titulo: "RELATÓRIO DE OFERTAS E PROMOÇÕES",
     subtitulo: "Histórico de Encartes, Campanhas e Precificação Promocional",
-    dataInicio, dataFim, kpisHtml, conteudoHtml
+    ...contexto, kpisHtml, conteudoHtml
   }));
 }

@@ -1,0 +1,547 @@
+diff --git a/src/pages/Relatorios/index.tsx b/src/pages/Relatorios/index.tsx
+index c5f1cc3..2da31c7 100644
+--- a/src/pages/Relatorios/index.tsx
++++ b/src/pages/Relatorios/index.tsx
+@@ -1,5 +1,6 @@
+ // src/pages/Relatorios/index.tsx
+ import { useState, useEffect } from 'react';
++import { useSessao } from '../../lib/sessao/useSessao';
+ import { relatoriosService } from './services/relatoriosService';
+ import { gerarRelatorioAvarias } from './utils/generators/gerarRelatorioAvarias';
+ import { gerarRelatorioConfCega } from './utils/generators/gerarRelatorioConfCega';
+@@ -37,6 +38,7 @@ type TipoSubmodulo =
+ 
+ export default function Relatorios(props: RelatoriosProps) {
+   const { onVoltarParaHome } = props;
++  const { empresaAtiva } = useSessao();
+ 
+   const hoje = new Date().toISOString().split('T')[0];
+   const [submodulo, setSubmodulo] = useState<TipoSubmodulo>('avarias');
+@@ -104,11 +106,19 @@ export default function Relatorios(props: RelatoriosProps) {
+ 
+   // Gerar PDF do submódulo selecionado
+   const handleGerarRelatorio = async () => {
++    const empresaNome = empresaAtiva?.nome_fantasia.trim();
++    if (!empresaNome) {
++      alert('Selecione a empresa do relatório.');
++      return;
++    }
++
+     if (!dataInicio || !dataFim) {
+       alert('Selecione as datas inicial e final.');
+       return;
+     }
+ 
++    const contexto = { empresaNome, dataInicio, dataFim };
++
+     try {
+       setGerando(true);
+ 
+@@ -124,7 +134,7 @@ export default function Relatorios(props: RelatoriosProps) {
+             alert('Nenhum registro de avaria encontrado para os filtros selecionados.');
+             return;
+           }
+-          await gerarRelatorioAvarias(dados, dataInicio, dataFim, {
++          await gerarRelatorioAvarias(dados, contexto, {
+             departamento,
+             secao,
+             categoria
+@@ -135,84 +145,84 @@ export default function Relatorios(props: RelatoriosProps) {
+         case 'conf-cega': {
+           const dados = await relatoriosService.buscarConferencias(dataInicio, dataFim);
+           if (dados.length === 0) return alert('Nenhum registro encontrado.');
+-          await gerarRelatorioConfCega(dados, dataInicio, dataFim);
++          await gerarRelatorioConfCega(dados, contexto);
+           break;
+         }
+ 
+         case 'consumo-loja': {
+           const dados = await relatoriosService.buscarDadosConsumoLoja(dataInicio, dataFim);
+           if (dados.length === 0) return alert('Nenhum registro encontrado.');
+-          await gerarRelatorioConsumoLoja(dados, dataInicio, dataFim);
++          await gerarRelatorioConsumoLoja(dados, contexto);
+           break;
+         }
+ 
+         case 'cotacoes': {
+           const dados = await relatoriosService.buscarCotacoes(dataInicio, dataFim);
+           if (dados.length === 0) return alert('Nenhum registro encontrado.');
+-          await gerarRelatorioCotacoes(dados, dataInicio, dataFim);
++          await gerarRelatorioCotacoes(dados, contexto);
+           break;
+         }
+ 
+         case 'inventario': {
+           const dados = await relatoriosService.buscarInventarios(dataInicio, dataFim);
+           if (dados.length === 0) return alert('Nenhum registro encontrado.');
+-          await gerarRelatorioInventario(dados, dataInicio, dataFim);
++          await gerarRelatorioInventario(dados, contexto);
+           break;
+         }
+ 
+         case 'nota-falta': {
+           const dados = await relatoriosService.buscarNotasFalta(dataInicio, dataFim);
+           if (dados.length === 0) return alert('Nenhum registro encontrado.');
+-          await gerarRelatorioNotasFalta(dados, dataInicio, dataFim);
++          await gerarRelatorioNotasFalta(dados, contexto);
+           break;
+         }
+ 
+         case 'ofertas': {
+           const dados = await relatoriosService.buscarOfertas(dataInicio, dataFim);
+           if (dados.length === 0) return alert('Nenhum registro encontrado.');
+-          await gerarRelatorioOfertas(dados, dataInicio, dataFim);
++          await gerarRelatorioOfertas(dados, contexto);
+           break;
+         }
+ 
+         case 'orcamentos': {
+           const dados = await relatoriosService.buscarOrcamentos(dataInicio, dataFim);
+           if (dados.length === 0) return alert('Nenhum registro encontrado.');
+-          await gerarRelatorioOrcamentos(dados, dataInicio, dataFim);
++          await gerarRelatorioOrcamentos(dados, contexto);
+           break;
+         }
+ 
+         case 'pedidos': {
+           const dados = await relatoriosService.buscarPedidos(dataInicio, dataFim);
+           if (dados.length === 0) return alert('Nenhum registro encontrado.');
+-          await gerarRelatorioPedidos(dados, dataInicio, dataFim);
++          await gerarRelatorioPedidos(dados, contexto);
+           break;
+         }
+ 
+         case 'tarefas': {
+           const dados = await relatoriosService.buscarTarefas(dataInicio, dataFim);
+           if (dados.length === 0) return alert('Nenhum registro encontrado.');
+-          await gerarRelatorioTarefas(dados, dataInicio, dataFim);
++          await gerarRelatorioTarefas(dados, contexto);
+           break;
+         }
+ 
+         case 'temperaturas': {
+           const dados = await relatoriosService.buscarTemperaturas(dataInicio, dataFim);
+           if (dados.length === 0) return alert('Nenhum registro encontrado.');
+-          await gerarRelatorioTemperaturas(dados, dataInicio, dataFim);
++          await gerarRelatorioTemperaturas(dados, contexto);
+           break;
+         }
+ 
+         case 'trocas': {
+           const dados = await relatoriosService.buscarTrocas(dataInicio, dataFim);
+           if (dados.length === 0) return alert('Nenhum registro encontrado.');
+-          await gerarRelatorioTrocas(dados, dataInicio, dataFim);
++          await gerarRelatorioTrocas(dados, contexto);
+           break;
+         }
+ 
+         case 'vencimentos': {
+           const dados = await relatoriosService.buscarVencimentos(dataInicio, dataFim);
+           if (dados.length === 0) return alert('Nenhum registro encontrado.');
+-          await gerarRelatorioVencimentos(dados, dataInicio, dataFim);
++          await gerarRelatorioVencimentos(dados, contexto);
+           break;
+         }
+ 
+@@ -422,7 +432,7 @@ export default function Relatorios(props: RelatoriosProps) {
+           {/* Botão de Geração */}
+           <button
+             type="button"
+-            disabled={gerando}
++            disabled={gerando || !empresaAtiva}
+             onClick={handleGerarRelatorio}
+             className="w-full mt-2 py-3 bg-[#09797a] hover:bg-[#075f60] disabled:opacity-50 text-white rounded-2xl text-xs font-black uppercase tracking-wider shadow-md shadow-teal-900/20 active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-2"
+           >
+diff --git a/src/pages/Relatorios/utils/generators/gerarRelatorioAvarias.ts b/src/pages/Relatorios/utils/generators/gerarRelatorioAvarias.ts
+index f930c22..743ffa6 100644
+--- a/src/pages/Relatorios/utils/generators/gerarRelatorioAvarias.ts
++++ b/src/pages/Relatorios/utils/generators/gerarRelatorioAvarias.ts
+@@ -1,5 +1,6 @@
+ // src/pages/Relatorios/utils/generators/gerarRelatorioAvarias.ts
+ import { gerarHtmlBaseRelatorio, abrirPdfEmNovaAba } from "../pdfBaseTemplate";
++import type { ContextoRelatorio } from "../pdfBaseTemplate";
+ 
+ interface FiltrosAvarias {
+   departamento?: string;
+@@ -21,8 +22,7 @@ const formatarDataSegura = (dataStr?: string) => {
+ 
+ export function gerarRelatorioAvarias(
+   dados: any[],
+-  dataInicio: string,
+-  dataFim: string,
++  contexto: ContextoRelatorio,
+   filtros?: FiltrosAvarias
+ ) {
+   const total = dados.length;
+@@ -90,8 +90,7 @@ export function gerarRelatorioAvarias(
+     gerarHtmlBaseRelatorio({
+       titulo: "RELATÓRIO DE AVARIAS E QUEBRAS",
+       subtitulo,
+-      dataInicio,
+-      dataFim,
++      ...contexto,
+       kpisHtml,
+       conteudoHtml,
+     })
+diff --git a/src/pages/Relatorios/utils/generators/gerarRelatorioConfCega.ts b/src/pages/Relatorios/utils/generators/gerarRelatorioConfCega.ts
+index 2ae9245..b98c2d9 100644
+--- a/src/pages/Relatorios/utils/generators/gerarRelatorioConfCega.ts
++++ b/src/pages/Relatorios/utils/generators/gerarRelatorioConfCega.ts
+@@ -1,6 +1,7 @@
+ import { gerarHtmlBaseRelatorio, abrirPdfEmNovaAba } from "../pdfBaseTemplate";
++import type { ContextoRelatorio } from "../pdfBaseTemplate";
+ 
+-export function gerarRelatorioConfCega(dados: any[], dataInicio: string, dataFim: string) {
++export function gerarRelatorioConfCega(dados: any[], contexto: ContextoRelatorio) {
+   const total = dados.length;
+   const concluidas = dados.filter((c) => c.status === "Finalizada" || c.status === "Concluída").length;
+ 
+@@ -39,6 +40,6 @@ export function gerarRelatorioConfCega(dados: any[], dataInicio: string, dataFim
+   abrirPdfEmNovaAba(gerarHtmlBaseRelatorio({
+     titulo: "RELATÓRIO DE CONFERÊNCIA CEGA DE RECEBIMENTO",
+     subtitulo: "Auditoria de Entradas e Divergências de Mercadorias",
+-    dataInicio, dataFim, kpisHtml, conteudoHtml
++    ...contexto, kpisHtml, conteudoHtml
+   }));
+ }
+\ No newline at end of file
+diff --git a/src/pages/Relatorios/utils/generators/gerarRelatorioConsumoLoja.ts b/src/pages/Relatorios/utils/generators/gerarRelatorioConsumoLoja.ts
+index 898c6b9..7fa4d59 100644
+--- a/src/pages/Relatorios/utils/generators/gerarRelatorioConsumoLoja.ts
++++ b/src/pages/Relatorios/utils/generators/gerarRelatorioConsumoLoja.ts
+@@ -1,6 +1,7 @@
+ // src/pages/Relatorios/utils/generators/gerarRelatorioConsumoLoja.ts
+ import jsPDF from 'jspdf';
+ import autoTable from 'jspdf-autotable';
++import type { ContextoRelatorio } from '../pdfBaseTemplate';
+ 
+ export interface ConsumoItemRelatorio {
+   codprod: string;
+@@ -19,8 +20,7 @@ export interface ConsumoItemRelatorio {
+ 
+ export function gerarRelatorioConsumoLoja(
+   itens: ConsumoItemRelatorio[],
+-  dataInicio: string,
+-  dataFim: string,
++  { empresaNome, dataInicio, dataFim }: ContextoRelatorio,
+   responsavelEmissao: string = 'Usuário'
+ ) {
+   const doc = new jsPDF('p', 'mm', 'a4');
+@@ -32,20 +32,27 @@ export function gerarRelatorioConsumoLoja(
+   const dtFimFmt = dataFim ? dataFim.split('-').reverse().join('/') : 'Hoje';
+ 
+   // Cabeçalho
++  doc.setFont('helvetica', 'bold');
++  doc.setFontSize(9);
++  const linhasEmpresa: string[] = doc.splitTextToSize(`Empresa: ${empresaNome}`, 182);
++  const alturaCabecalho = 30 + (linhasEmpresa.length - 1) * 4;
++
+   doc.setFillColor(9, 121, 122);
+-  doc.rect(0, 0, 210, 24, 'F');
++  doc.rect(0, 0, 210, alturaCabecalho, 'F');
+ 
+   doc.setFont('helvetica', 'bold');
+   doc.setFontSize(13);
+   doc.setTextColor(255, 255, 255);
+   doc.text('HAZON ERP - RELATÓRIO DE CONSUMO DA LOJA', 14, 10);
++  doc.setFontSize(9);
++  doc.text(linhasEmpresa, 14, 17);
+ 
+   doc.setFont('helvetica', 'normal');
+   doc.setFontSize(8.5);
+   doc.text(
+     `Período: ${dtIniFmt} até ${dtFimFmt} | Emitido por: ${responsavelEmissao} em ${dataEmissao} às ${horaEmissao}`,
+     14,
+-    17
++    alturaCabecalho - 6
+   );
+ 
+   let valorTotalGeral = 0;
+@@ -81,7 +88,7 @@ export function gerarRelatorioConsumoLoja(
+   });
+ 
+   autoTable(doc, {
+-    startY: 30,
++    startY: alturaCabecalho + 6,
+     head: [colunas],
+     body: linhas,
+     theme: 'striped',
+diff --git a/src/pages/Relatorios/utils/generators/gerarRelatorioCotacoes.ts b/src/pages/Relatorios/utils/generators/gerarRelatorioCotacoes.ts
+index 65bbe1b..202584f 100644
+--- a/src/pages/Relatorios/utils/generators/gerarRelatorioCotacoes.ts
++++ b/src/pages/Relatorios/utils/generators/gerarRelatorioCotacoes.ts
+@@ -1,6 +1,7 @@
+ import { gerarHtmlBaseRelatorio, abrirPdfEmNovaAba } from "../pdfBaseTemplate";
++import type { ContextoRelatorio } from "../pdfBaseTemplate";
+ 
+-export function gerarRelatorioCotacoes(dados: any[], dataInicio: string, dataFim: string) {
++export function gerarRelatorioCotacoes(dados: any[], contexto: ContextoRelatorio) {
+   const total = dados.length;
+   const concluidas = dados.filter((c) => c.status === "Finalizada" || c.status === "Concluída").length;
+ 
+@@ -39,6 +40,6 @@ export function gerarRelatorioCotacoes(dados: any[], dataInicio: string, dataFim
+   abrirPdfEmNovaAba(gerarHtmlBaseRelatorio({
+     titulo: "RELATÓRIO GERENCIAL DE COTAÇÕES",
+     subtitulo: "Acompanhamento de Negociações e Cenários de Compras",
+-    dataInicio, dataFim, kpisHtml, conteudoHtml
++    ...contexto, kpisHtml, conteudoHtml
+   }));
+ }
+\ No newline at end of file
+diff --git a/src/pages/Relatorios/utils/generators/gerarRelatorioInventario.ts b/src/pages/Relatorios/utils/generators/gerarRelatorioInventario.ts
+index 846f987..b2f9d5f 100644
+--- a/src/pages/Relatorios/utils/generators/gerarRelatorioInventario.ts
++++ b/src/pages/Relatorios/utils/generators/gerarRelatorioInventario.ts
+@@ -1,6 +1,7 @@
+ import { gerarHtmlBaseRelatorio, abrirPdfEmNovaAba } from "../pdfBaseTemplate";
++import type { ContextoRelatorio } from "../pdfBaseTemplate";
+ 
+-export function gerarRelatorioInventario(dados: any[], dataInicio: string, dataFim: string) {
++export function gerarRelatorioInventario(dados: any[], contexto: ContextoRelatorio) {
+   const totalItens = dados.length;
+   const totalQuantidade = dados.reduce((acc, i) => acc + Number(i.quantidade_contabilizada || 0), 0);
+ 
+@@ -41,6 +42,6 @@ export function gerarRelatorioInventario(dados: any[], dataInicio: string, dataF
+   abrirPdfEmNovaAba(gerarHtmlBaseRelatorio({
+     titulo: "RELATÓRIO GERENCIAL DE INVENTÁRIO",
+     subtitulo: "Auditoria de Contagens e Posições Físicas",
+-    dataInicio, dataFim, kpisHtml, conteudoHtml
++    ...contexto, kpisHtml, conteudoHtml
+   }));
+ }
+\ No newline at end of file
+diff --git a/src/pages/Relatorios/utils/generators/gerarRelatorioNotasFalta.ts b/src/pages/Relatorios/utils/generators/gerarRelatorioNotasFalta.ts
+index 5447a1f..b546f53 100644
+--- a/src/pages/Relatorios/utils/generators/gerarRelatorioNotasFalta.ts
++++ b/src/pages/Relatorios/utils/generators/gerarRelatorioNotasFalta.ts
+@@ -1,6 +1,7 @@
+ import { gerarHtmlBaseRelatorio, abrirPdfEmNovaAba } from "../pdfBaseTemplate";
++import type { ContextoRelatorio } from "../pdfBaseTemplate";
+ 
+-export function gerarRelatorioNotasFalta(dados: any[], dataInicio: string, dataFim: string) {
++export function gerarRelatorioNotasFalta(dados: any[], contexto: ContextoRelatorio) {
+   const totalFaltas = dados.length;
+   const pendentes = dados.filter((d) => d.status_cotacao === "Pendente").length;
+   const emCotacao = dados.filter((d) => d.status_cotacao !== "Pendente").length;
+@@ -43,6 +44,6 @@ export function gerarRelatorioNotasFalta(dados: any[], dataInicio: string, dataF
+   abrirPdfEmNovaAba(gerarHtmlBaseRelatorio({
+     titulo: "RELATÓRIO DE RUPTURAS E NOTAS DE FALTA",
+     subtitulo: "Análise de Faltas de Produtos na Área de Venda e Depósito",
+-    dataInicio, dataFim, kpisHtml, conteudoHtml
++    ...contexto, kpisHtml, conteudoHtml
+   }));
+ }
+\ No newline at end of file
+diff --git a/src/pages/Relatorios/utils/generators/gerarRelatorioOfertas.ts b/src/pages/Relatorios/utils/generators/gerarRelatorioOfertas.ts
+index 9d20e29..03a4e71 100644
+--- a/src/pages/Relatorios/utils/generators/gerarRelatorioOfertas.ts
++++ b/src/pages/Relatorios/utils/generators/gerarRelatorioOfertas.ts
+@@ -1,6 +1,7 @@
+ import { gerarHtmlBaseRelatorio, abrirPdfEmNovaAba } from "../pdfBaseTemplate";
++import type { ContextoRelatorio } from "../pdfBaseTemplate";
+ 
+-export function gerarRelatorioOfertas(dados: any[], dataInicio: string, dataFim: string) {
++export function gerarRelatorioOfertas(dados: any[], contexto: ContextoRelatorio) {
+   const total = dados.length;
+ 
+   const kpisHtml = `
+@@ -37,6 +38,6 @@ export function gerarRelatorioOfertas(dados: any[], dataInicio: string, dataFim:
+   abrirPdfEmNovaAba(gerarHtmlBaseRelatorio({
+     titulo: "RELATÓRIO DE OFERTAS E PROMOÇÕES",
+     subtitulo: "Histórico de Encartes, Campanhas e Precificação Promocional",
+-    dataInicio, dataFim, kpisHtml, conteudoHtml
++    ...contexto, kpisHtml, conteudoHtml
+   }));
+ }
+\ No newline at end of file
+diff --git a/src/pages/Relatorios/utils/generators/gerarRelatorioOrcamentos.ts b/src/pages/Relatorios/utils/generators/gerarRelatorioOrcamentos.ts
+index fde2741..8a50ea0 100644
+--- a/src/pages/Relatorios/utils/generators/gerarRelatorioOrcamentos.ts
++++ b/src/pages/Relatorios/utils/generators/gerarRelatorioOrcamentos.ts
+@@ -1,6 +1,7 @@
+ import { gerarHtmlBaseRelatorio, abrirPdfEmNovaAba } from "../pdfBaseTemplate";
++import type { ContextoRelatorio } from "../pdfBaseTemplate";
+ 
+-export function gerarRelatorioOrcamentos(dados: any[], dataInicio: string, dataFim: string) {
++export function gerarRelatorioOrcamentos(dados: any[], contexto: ContextoRelatorio) {
+   const total = dados.length;
+   const valorTotal = dados.reduce((acc, o) => acc + Number(o.valor_total || 0), 0);
+   const ticketMedio = total > 0 ? valorTotal / total : 0;
+@@ -43,6 +44,6 @@ export function gerarRelatorioOrcamentos(dados: any[], dataInicio: string, dataF
+   abrirPdfEmNovaAba(gerarHtmlBaseRelatorio({
+     titulo: "RELATÓRIO COMERCIAL DE ORÇAMENTOS",
+     subtitulo: "Desempenho de Vendas e Propostas Comerciais",
+-    dataInicio, dataFim, kpisHtml, conteudoHtml
++    ...contexto, kpisHtml, conteudoHtml
+   }));
+ }
+\ No newline at end of file
+diff --git a/src/pages/Relatorios/utils/generators/gerarRelatorioPedidos.ts b/src/pages/Relatorios/utils/generators/gerarRelatorioPedidos.ts
+index b0fb73d..3e3ae5e 100644
+--- a/src/pages/Relatorios/utils/generators/gerarRelatorioPedidos.ts
++++ b/src/pages/Relatorios/utils/generators/gerarRelatorioPedidos.ts
+@@ -1,6 +1,7 @@
+ import { gerarHtmlBaseRelatorio, abrirPdfEmNovaAba } from "../pdfBaseTemplate";
++import type { ContextoRelatorio } from "../pdfBaseTemplate";
+ 
+-export function gerarRelatorioPedidos(dados: any[], dataInicio: string, dataFim: string) {
++export function gerarRelatorioPedidos(dados: any[], contexto: ContextoRelatorio) {
+   const total = dados.length;
+   const formalizados = dados.filter((p) => p.status === "Formalizado" || p.status === "Concluído").length;
+ 
+@@ -39,6 +40,6 @@ export function gerarRelatorioPedidos(dados: any[], dataInicio: string, dataFim:
+   abrirPdfEmNovaAba(gerarHtmlBaseRelatorio({
+     titulo: "RELATÓRIO DE PEDIDOS DE COMPRA",
+     subtitulo: "Formalizações e Suprimentos Enviados aos Parceiros",
+-    dataInicio, dataFim, kpisHtml, conteudoHtml
++    ...contexto, kpisHtml, conteudoHtml
+   }));
+ }
+\ No newline at end of file
+diff --git a/src/pages/Relatorios/utils/generators/gerarRelatorioTarefas.ts b/src/pages/Relatorios/utils/generators/gerarRelatorioTarefas.ts
+index 42eca97..986a31e 100644
+--- a/src/pages/Relatorios/utils/generators/gerarRelatorioTarefas.ts
++++ b/src/pages/Relatorios/utils/generators/gerarRelatorioTarefas.ts
+@@ -1,6 +1,7 @@
+ import { gerarHtmlBaseRelatorio, abrirPdfEmNovaAba } from "../pdfBaseTemplate";
++import type { ContextoRelatorio } from "../pdfBaseTemplate";
+ 
+-export function gerarRelatorioTarefas(dados: any[], dataInicio: string, dataFim: string) {
++export function gerarRelatorioTarefas(dados: any[], contexto: ContextoRelatorio) {
+   const total = dados.length;
+   const concluidas = dados.filter((t) => t.status === "Concluída" || t.status === "Finalizada").length;
+   const tempoTotalMin = dados.reduce((acc, t) => acc + Number(t.tempo_gasto_minutos || 0), 0);
+@@ -41,6 +42,6 @@ export function gerarRelatorioTarefas(dados: any[], dataInicio: string, dataFim:
+   abrirPdfEmNovaAba(gerarHtmlBaseRelatorio({
+     titulo: "RELATÓRIO DE GESTÃO DE TAREFAS E PRODUTIVIDADE",
+     subtitulo: "Acompanhamento de Atividades Operacionais e Eficiência",
+-    dataInicio, dataFim, kpisHtml, conteudoHtml
++    ...contexto, kpisHtml, conteudoHtml
+   }));
+ }
+\ No newline at end of file
+diff --git a/src/pages/Relatorios/utils/generators/gerarRelatorioTemperaturas.ts b/src/pages/Relatorios/utils/generators/gerarRelatorioTemperaturas.ts
+index ed58b67..81caf18 100644
+--- a/src/pages/Relatorios/utils/generators/gerarRelatorioTemperaturas.ts
++++ b/src/pages/Relatorios/utils/generators/gerarRelatorioTemperaturas.ts
+@@ -1,6 +1,7 @@
+ import { gerarHtmlBaseRelatorio, abrirPdfEmNovaAba } from "../pdfBaseTemplate";
++import type { ContextoRelatorio } from "../pdfBaseTemplate";
+ 
+-export function gerarRelatorioTemperaturas(dados: any[], dataInicio: string, dataFim: string) {
++export function gerarRelatorioTemperaturas(dados: any[], contexto: ContextoRelatorio) {
+   const total = dados.length;
+   const naoConformes = dados.filter((t) => t.status_resultado === "Não Conforme" || t.status_resultado === "Crítico").length;
+   const conformes = total - naoConformes;
+@@ -41,6 +42,6 @@ export function gerarRelatorioTemperaturas(dados: any[], dataInicio: string, dat
+   abrirPdfEmNovaAba(gerarHtmlBaseRelatorio({
+     titulo: "RELATÓRIO DE MONITORAMENTO DE TEMPERATURAS",
+     subtitulo: "Controle da Cadeia de Frio e Conformidade Sanitária",
+-    dataInicio, dataFim, kpisHtml, conteudoHtml
++    ...contexto, kpisHtml, conteudoHtml
+   }));
+ }
+\ No newline at end of file
+diff --git a/src/pages/Relatorios/utils/generators/gerarRelatorioTrocas.ts b/src/pages/Relatorios/utils/generators/gerarRelatorioTrocas.ts
+index 816febd..385e75f 100644
+--- a/src/pages/Relatorios/utils/generators/gerarRelatorioTrocas.ts
++++ b/src/pages/Relatorios/utils/generators/gerarRelatorioTrocas.ts
+@@ -1,6 +1,7 @@
+ import { gerarHtmlBaseRelatorio, abrirPdfEmNovaAba } from "../pdfBaseTemplate";
++import type { ContextoRelatorio } from "../pdfBaseTemplate";
+ 
+-export function gerarRelatorioTrocas(dados: any[], dataInicio: string, dataFim: string) {
++export function gerarRelatorioTrocas(dados: any[], contexto: ContextoRelatorio) {
+   const total = dados.length;
+   const realizadas = dados.filter((t) => t.troca_realizada).length;
+   const pendentes = total - realizadas;
+@@ -41,6 +42,6 @@ export function gerarRelatorioTrocas(dados: any[], dataInicio: string, dataFim:
+   abrirPdfEmNovaAba(gerarHtmlBaseRelatorio({
+     titulo: "RELATÓRIO DE GESTÃO DE TROCAS COM FORNECEDORES",
+     subtitulo: "Recuperação de Ativos e Mercadorias para Ressarcimento",
+-    dataInicio, dataFim, kpisHtml, conteudoHtml
++    ...contexto, kpisHtml, conteudoHtml
+   }));
+ }
+\ No newline at end of file
+diff --git a/src/pages/Relatorios/utils/generators/gerarRelatorioVencimentos.ts b/src/pages/Relatorios/utils/generators/gerarRelatorioVencimentos.ts
+index d936774..18b02a6 100644
+--- a/src/pages/Relatorios/utils/generators/gerarRelatorioVencimentos.ts
++++ b/src/pages/Relatorios/utils/generators/gerarRelatorioVencimentos.ts
+@@ -1,7 +1,8 @@
+ // src/pages/Relatorios/utils/generators/gerarRelatorioVencimentos.ts
+ import { gerarHtmlBaseRelatorio, abrirPdfEmNovaAba } from "../pdfBaseTemplate";
++import type { ContextoRelatorio } from "../pdfBaseTemplate";
+ 
+-export function gerarRelatorioVencimentos(dados: any[], dataInicio: string, dataFim: string) {
++export function gerarRelatorioVencimentos(dados: any[], contexto: ContextoRelatorio) {
+   const hoje = new Date();
+   hoje.setHours(0, 0, 0, 0);
+ 
+@@ -99,8 +100,7 @@ export function gerarRelatorioVencimentos(dados: any[], dataInicio: string, data
+   abrirPdfEmNovaAba(gerarHtmlBaseRelatorio({
+     titulo: "RELATÓRIO DE CONTROLE DE VALIDADES E VENCIMENTOS",
+     subtitulo: "Auditoria Preventiva de Perdas e Gestão de Prazos de Validade",
+-    dataInicio,
+-    dataFim,
++    ...contexto,
+     kpisHtml,
+     conteudoHtml
+   }));
+diff --git a/src/pages/Relatorios/utils/pdfBaseTemplate.ts b/src/pages/Relatorios/utils/pdfBaseTemplate.ts
+index aeee107..4cb6f69 100644
+--- a/src/pages/Relatorios/utils/pdfBaseTemplate.ts
++++ b/src/pages/Relatorios/utils/pdfBaseTemplate.ts
+@@ -1,10 +1,14 @@
+ // src/pages/Relatorios/utils/pdfBaseTemplate.ts
+ 
+-interface BaseTemplateOptions {
+-  titulo: string;
+-  subtitulo?: string;
++export interface ContextoRelatorio {
++  empresaNome: string;
+   dataInicio: string;
+   dataFim: string;
++}
++
++interface BaseTemplateOptions extends ContextoRelatorio {
++  titulo: string;
++  subtitulo?: string;
+   kpisHtml: string;
+   conteudoHtml: string;
+ }
+@@ -12,12 +16,14 @@ interface BaseTemplateOptions {
+ export function gerarHtmlBaseRelatorio({
+   titulo,
+   subtitulo = "Suporte à Auditoria e Tomada de Decisão",
++  empresaNome,
+   dataInicio,
+   dataFim,
+   kpisHtml,
+   conteudoHtml,
+ }: BaseTemplateOptions): string {
+   const dataEmissao = new Date().toLocaleString("pt-BR");
++  const empresaHtml = empresaNome.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+ 
+   return `
+   <!DOCTYPE html>
+@@ -56,6 +62,11 @@ export function gerarHtmlBaseRelatorio({
+         color: #0f766e;
+         letter-spacing: -0.5px;
+       }
++      .report-company {
++        font-weight: 700;
++        color: #0f172a;
++        overflow-wrap: anywhere;
++      }
+       .report-title {
+         font-size: 14px;
+         font-weight: 700;
+@@ -153,6 +164,7 @@ export function gerarHtmlBaseRelatorio({
+     <div class="header-container">
+       <div>
+         <div class="logo-title">HAZON ERP</div>
++        <div class="report-company">Empresa: ${empresaHtml}</div>
+         <div class="report-title">${titulo}</div>
+         <div class="report-subtitle">${subtitulo}</div>
+       </div>

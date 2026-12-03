@@ -1,6 +1,7 @@
 import { gerarHtmlBaseRelatorio, abrirPdfEmNovaAba } from "../pdfBaseTemplate";
+import type { ContextoRelatorio } from "../pdfBaseTemplate";
 
-export function gerarRelatorioOrcamentos(dados: any[], dataInicio: string, dataFim: string) {
+export function gerarRelatorioOrcamentos(dados: any[], contexto: ContextoRelatorio) {
   const total = dados.length;
   const valorTotal = dados.reduce((acc, o) => acc + Number(o.valor_total || 0), 0);
   const ticketMedio = total > 0 ? valorTotal / total : 0;
@@ -43,6 +44,6 @@ export function gerarRelatorioOrcamentos(dados: any[], dataInicio: string, dataF
   abrirPdfEmNovaAba(gerarHtmlBaseRelatorio({
     titulo: "RELATÓRIO COMERCIAL DE ORÇAMENTOS",
     subtitulo: "Desempenho de Vendas e Propostas Comerciais",
-    dataInicio, dataFim, kpisHtml, conteudoHtml
+    ...contexto, kpisHtml, conteudoHtml
   }));
 }

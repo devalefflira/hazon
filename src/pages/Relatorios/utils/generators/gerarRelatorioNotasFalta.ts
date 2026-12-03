@@ -1,6 +1,7 @@
 import { gerarHtmlBaseRelatorio, abrirPdfEmNovaAba } from "../pdfBaseTemplate";
+import type { ContextoRelatorio } from "../pdfBaseTemplate";
 
-export function gerarRelatorioNotasFalta(dados: any[], dataInicio: string, dataFim: string) {
+export function gerarRelatorioNotasFalta(dados: any[], contexto: ContextoRelatorio) {
   const totalFaltas = dados.length;
   const pendentes = dados.filter((d) => d.status_cotacao === "Pendente").length;
   const emCotacao = dados.filter((d) => d.status_cotacao !== "Pendente").length;
@@ -43,6 +44,6 @@ export function gerarRelatorioNotasFalta(dados: any[], dataInicio: string, dataF
   abrirPdfEmNovaAba(gerarHtmlBaseRelatorio({
     titulo: "RELATÓRIO DE RUPTURAS E NOTAS DE FALTA",
     subtitulo: "Análise de Faltas de Produtos na Área de Venda e Depósito",
-    dataInicio, dataFim, kpisHtml, conteudoHtml
+    ...contexto, kpisHtml, conteudoHtml
   }));
 }

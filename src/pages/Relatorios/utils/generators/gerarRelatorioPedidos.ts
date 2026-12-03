@@ -1,6 +1,7 @@
 import { gerarHtmlBaseRelatorio, abrirPdfEmNovaAba } from "../pdfBaseTemplate";
+import type { ContextoRelatorio } from "../pdfBaseTemplate";
 
-export function gerarRelatorioPedidos(dados: any[], dataInicio: string, dataFim: string) {
+export function gerarRelatorioPedidos(dados: any[], contexto: ContextoRelatorio) {
   const total = dados.length;
   const formalizados = dados.filter((p) => p.status === "Formalizado" || p.status === "Concluído").length;
 
@@ -39,6 +40,6 @@ export function gerarRelatorioPedidos(dados: any[], dataInicio: string, dataFim:
   abrirPdfEmNovaAba(gerarHtmlBaseRelatorio({
     titulo: "RELATÓRIO DE PEDIDOS DE COMPRA",
     subtitulo: "Formalizações e Suprimentos Enviados aos Parceiros",
-    dataInicio, dataFim, kpisHtml, conteudoHtml
+    ...contexto, kpisHtml, conteudoHtml
   }));
 }

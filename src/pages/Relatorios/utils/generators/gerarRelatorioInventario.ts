@@ -1,6 +1,7 @@
 import { gerarHtmlBaseRelatorio, abrirPdfEmNovaAba } from "../pdfBaseTemplate";
+import type { ContextoRelatorio } from "../pdfBaseTemplate";
 
-export function gerarRelatorioInventario(dados: any[], dataInicio: string, dataFim: string) {
+export function gerarRelatorioInventario(dados: any[], contexto: ContextoRelatorio) {
   const totalItens = dados.length;
   const totalQuantidade = dados.reduce((acc, i) => acc + Number(i.quantidade_contabilizada || 0), 0);
 
@@ -41,6 +42,6 @@ export function gerarRelatorioInventario(dados: any[], dataInicio: string, dataF
   abrirPdfEmNovaAba(gerarHtmlBaseRelatorio({
     titulo: "RELATÓRIO GERENCIAL DE INVENTÁRIO",
     subtitulo: "Auditoria de Contagens e Posições Físicas",
-    dataInicio, dataFim, kpisHtml, conteudoHtml
+    ...contexto, kpisHtml, conteudoHtml
   }));
 }

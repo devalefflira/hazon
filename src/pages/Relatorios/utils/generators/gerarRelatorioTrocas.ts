@@ -1,6 +1,7 @@
 import { gerarHtmlBaseRelatorio, abrirPdfEmNovaAba } from "../pdfBaseTemplate";
+import type { ContextoRelatorio } from "../pdfBaseTemplate";
 
-export function gerarRelatorioTrocas(dados: any[], dataInicio: string, dataFim: string) {
+export function gerarRelatorioTrocas(dados: any[], contexto: ContextoRelatorio) {
   const total = dados.length;
   const realizadas = dados.filter((t) => t.troca_realizada).length;
   const pendentes = total - realizadas;
@@ -41,6 +42,6 @@ export function gerarRelatorioTrocas(dados: any[], dataInicio: string, dataFim: 
   abrirPdfEmNovaAba(gerarHtmlBaseRelatorio({
     titulo: "RELATÓRIO DE GESTÃO DE TROCAS COM FORNECEDORES",
     subtitulo: "Recuperação de Ativos e Mercadorias para Ressarcimento",
-    dataInicio, dataFim, kpisHtml, conteudoHtml
+    ...contexto, kpisHtml, conteudoHtml
   }));
 }

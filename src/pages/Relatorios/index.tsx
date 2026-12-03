@@ -1,5 +1,6 @@
 // src/pages/Relatorios/index.tsx
 import { useState, useEffect } from 'react';
+import { useSessao } from '../../lib/sessao/useSessao';
 import { relatoriosService } from './services/relatoriosService';
 import { gerarRelatorioAvarias } from './utils/generators/gerarRelatorioAvarias';
 import { gerarRelatorioConfCega } from './utils/generators/gerarRelatorioConfCega';
@@ -37,6 +38,7 @@ type TipoSubmodulo =
 
 export default function Relatorios(props: RelatoriosProps) {
   const { onVoltarParaHome } = props;
+  const { empresaAtiva } = useSessao();
 
   const hoje = new Date().toISOString().split('T')[0];
   const [submodulo, setSubmodulo] = useState<TipoSubmodulo>('avarias');
@@ -104,10 +106,18 @@ export default function Relatorios(props: RelatoriosProps) {
 
   // Gerar PDF do submódulo selecionado
   const handleGerarRelatorio = async () => {
+    const empresaNome = empresaAtiva?.nome_fantasia.trim();
+    if (!empresaNome) {
+      alert('Selecione a empresa do relatório.');
+      return;
+    }
+
     if (!dataInicio || !dataFim) {
       alert('Selecione as datas inicial e final.');
       return;
     }
+
+    const contexto = { empresaNome, dataInicio, dataFim };
 
     try {
       setGerando(true);
@@ -124,7 +134,7 @@ export default function Relatorios(props: RelatoriosProps) {
             alert('Nenhum registro de avaria encontrado para os filtros selecionados.');
             return;
           }
-          await gerarRelatorioAvarias(dados, dataInicio, dataFim, {
+          await gerarRelatorioAvarias(dados, contexto, {
             departamento,
             secao,
             categoria
@@ -135,84 +145,84 @@ export default function Relatorios(props: RelatoriosProps) {
         case 'conf-cega': {
           const dados = await relatoriosService.buscarConferencias(dataInicio, dataFim);
           if (dados.length === 0) return alert('Nenhum registro encontrado.');
-          await gerarRelatorioConfCega(dados, dataInicio, dataFim);
+          await gerarRelatorioConfCega(dados, contexto);
           break;
         }
 
         case 'consumo-loja': {
           const dados = await relatoriosService.buscarDadosConsumoLoja(dataInicio, dataFim);
           if (dados.length === 0) return alert('Nenhum registro encontrado.');
-          await gerarRelatorioConsumoLoja(dados, dataInicio, dataFim);
+          await gerarRelatorioConsumoLoja(dados, contexto);
           break;
         }
 
         case 'cotacoes': {
           const dados = await relatoriosService.buscarCotacoes(dataInicio, dataFim);
           if (dados.length === 0) return alert('Nenhum registro encontrado.');
-          await gerarRelatorioCotacoes(dados, dataInicio, dataFim);
+          await gerarRelatorioCotacoes(dados, contexto);
           break;
         }
 
         case 'inventario': {
           const dados = await relatoriosService.buscarInventarios(dataInicio, dataFim);
           if (dados.length === 0) return alert('Nenhum registro encontrado.');
-          await gerarRelatorioInventario(dados, dataInicio, dataFim);
+          await gerarRelatorioInventario(dados, contexto);
           break;
         }
 
         case 'nota-falta': {
           const dados = await relatoriosService.buscarNotasFalta(dataInicio, dataFim);
           if (dados.length === 0) return alert('Nenhum registro encontrado.');
-          await gerarRelatorioNotasFalta(dados, dataInicio, dataFim);
+          await gerarRelatorioNotasFalta(dados, contexto);
           break;
         }
 
         case 'ofertas': {
           const dados = await relatoriosService.buscarOfertas(dataInicio, dataFim);
           if (dados.length === 0) return alert('Nenhum registro encontrado.');
-          await gerarRelatorioOfertas(dados, dataInicio, dataFim);
+          await gerarRelatorioOfertas(dados, contexto);
           break;
         }
 
         case 'orcamentos': {
           const dados = await relatoriosService.buscarOrcamentos(dataInicio, dataFim);
           if (dados.length === 0) return alert('Nenhum registro encontrado.');
-          await gerarRelatorioOrcamentos(dados, dataInicio, dataFim);
+          await gerarRelatorioOrcamentos(dados, contexto);
           break;
         }
 
         case 'pedidos': {
           const dados = await relatoriosService.buscarPedidos(dataInicio, dataFim);
           if (dados.length === 0) return alert('Nenhum registro encontrado.');
-          await gerarRelatorioPedidos(dados, dataInicio, dataFim);
+          await gerarRelatorioPedidos(dados, contexto);
           break;
         }
 
         case 'tarefas': {
           const dados = await relatoriosService.buscarTarefas(dataInicio, dataFim);
           if (dados.length === 0) return alert('Nenhum registro encontrado.');
-          await gerarRelatorioTarefas(dados, dataInicio, dataFim);
+          await gerarRelatorioTarefas(dados, contexto);
           break;
         }
 
         case 'temperaturas': {
           const dados = await relatoriosService.buscarTemperaturas(dataInicio, dataFim);
           if (dados.length === 0) return alert('Nenhum registro encontrado.');
-          await gerarRelatorioTemperaturas(dados, dataInicio, dataFim);
+          await gerarRelatorioTemperaturas(dados, contexto);
           break;
         }
 
         case 'trocas': {
           const dados = await relatoriosService.buscarTrocas(dataInicio, dataFim);
           if (dados.length === 0) return alert('Nenhum registro encontrado.');
-          await gerarRelatorioTrocas(dados, dataInicio, dataFim);
+          await gerarRelatorioTrocas(dados, contexto);
           break;
         }
 
         case 'vencimentos': {
           const dados = await relatoriosService.buscarVencimentos(dataInicio, dataFim);
           if (dados.length === 0) return alert('Nenhum registro encontrado.');
-          await gerarRelatorioVencimentos(dados, dataInicio, dataFim);
+          await gerarRelatorioVencimentos(dados, contexto);
           break;
         }
 
@@ -422,7 +432,7 @@ export default function Relatorios(props: RelatoriosProps) {
           {/* Botão de Geração */}
           <button
             type="button"
-            disabled={gerando}
+            disabled={gerando || !empresaAtiva}
             onClick={handleGerarRelatorio}
             className="w-full mt-2 py-3 bg-[#09797a] hover:bg-[#075f60] disabled:opacity-50 text-white rounded-2xl text-xs font-black uppercase tracking-wider shadow-md shadow-teal-900/20 active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-2"
           >

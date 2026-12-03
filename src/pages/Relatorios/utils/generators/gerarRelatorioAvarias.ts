@@ -1,5 +1,6 @@
 // src/pages/Relatorios/utils/generators/gerarRelatorioAvarias.ts
 import { gerarHtmlBaseRelatorio, abrirPdfEmNovaAba } from "../pdfBaseTemplate";
+import type { ContextoRelatorio } from "../pdfBaseTemplate";
 
 interface FiltrosAvarias {
   departamento?: string;
@@ -21,8 +22,7 @@ const formatarDataSegura = (dataStr?: string) => {
 
 export function gerarRelatorioAvarias(
   dados: any[],
-  dataInicio: string,
-  dataFim: string,
+  contexto: ContextoRelatorio,
   filtros?: FiltrosAvarias
 ) {
   const total = dados.length;
@@ -90,8 +90,7 @@ export function gerarRelatorioAvarias(
     gerarHtmlBaseRelatorio({
       titulo: "RELATÓRIO DE AVARIAS E QUEBRAS",
       subtitulo,
-      dataInicio,
-      dataFim,
+      ...contexto,
       kpisHtml,
       conteudoHtml,
     })

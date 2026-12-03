@@ -1,7 +1,8 @@
 // src/pages/Relatorios/utils/generators/gerarRelatorioVencimentos.ts
 import { gerarHtmlBaseRelatorio, abrirPdfEmNovaAba } from "../pdfBaseTemplate";
+import type { ContextoRelatorio } from "../pdfBaseTemplate";
 
-export function gerarRelatorioVencimentos(dados: any[], dataInicio: string, dataFim: string) {
+export function gerarRelatorioVencimentos(dados: any[], contexto: ContextoRelatorio) {
   const hoje = new Date();
   hoje.setHours(0, 0, 0, 0);
 
@@ -99,8 +100,7 @@ export function gerarRelatorioVencimentos(dados: any[], dataInicio: string, data
   abrirPdfEmNovaAba(gerarHtmlBaseRelatorio({
     titulo: "RELATÓRIO DE CONTROLE DE VALIDADES E VENCIMENTOS",
     subtitulo: "Auditoria Preventiva de Perdas e Gestão de Prazos de Validade",
-    dataInicio,
-    dataFim,
+    ...contexto,
     kpisHtml,
     conteudoHtml
   }));

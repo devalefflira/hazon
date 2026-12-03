@@ -1,6 +1,7 @@
 // src/pages/Relatorios/utils/generators/gerarRelatorioConsumoLoja.ts
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import type { ContextoRelatorio } from '../pdfBaseTemplate';
 
 export interface ConsumoItemRelatorio {
   codprod: string;
@@ -19,8 +20,7 @@ export interface ConsumoItemRelatorio {
 
 export function gerarRelatorioConsumoLoja(
   itens: ConsumoItemRelatorio[],
-  dataInicio: string,
-  dataFim: string,
+  { empresaNome, dataInicio, dataFim }: ContextoRelatorio,
   responsavelEmissao: string = 'Usuário'
 ) {
   const doc = new jsPDF('p', 'mm', 'a4');
@@ -32,20 +32,27 @@ export function gerarRelatorioConsumoLoja(
   const dtFimFmt = dataFim ? dataFim.split('-').reverse().join('/') : 'Hoje';
 
   // Cabeçalho
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  const linhasEmpresa: string[] = doc.splitTextToSize(`Empresa: ${empresaNome}`, 182);
+  const alturaCabecalho = 30 + (linhasEmpresa.length - 1) * 4;
+
   doc.setFillColor(9, 121, 122);
-  doc.rect(0, 0, 210, 24, 'F');
+  doc.rect(0, 0, 210, alturaCabecalho, 'F');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
   doc.setTextColor(255, 255, 255);
   doc.text('HAZON ERP - RELATÓRIO DE CONSUMO DA LOJA', 14, 10);
+  doc.setFontSize(9);
+  doc.text(linhasEmpresa, 14, 17);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.text(
     `Período: ${dtIniFmt} até ${dtFimFmt} | Emitido por: ${responsavelEmissao} em ${dataEmissao} às ${horaEmissao}`,
     14,
-    17
+    alturaCabecalho - 6
   );
 
   let valorTotalGeral = 0;
@@ -81,7 +88,7 @@ export function gerarRelatorioConsumoLoja(
   });
 
   autoTable(doc, {
-    startY: 30,
+    startY: alturaCabecalho + 6,
     head: [colunas],
     body: linhas,
     theme: 'striped',

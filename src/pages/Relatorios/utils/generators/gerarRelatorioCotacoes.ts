@@ -1,6 +1,7 @@
 import { gerarHtmlBaseRelatorio, abrirPdfEmNovaAba } from "../pdfBaseTemplate";
+import type { ContextoRelatorio } from "../pdfBaseTemplate";
 
-export function gerarRelatorioCotacoes(dados: any[], dataInicio: string, dataFim: string) {
+export function gerarRelatorioCotacoes(dados: any[], contexto: ContextoRelatorio) {
   const total = dados.length;
   const concluidas = dados.filter((c) => c.status === "Finalizada" || c.status === "Concluída").length;
 
@@ -39,6 +40,6 @@ export function gerarRelatorioCotacoes(dados: any[], dataInicio: string, dataFim
   abrirPdfEmNovaAba(gerarHtmlBaseRelatorio({
     titulo: "RELATÓRIO GERENCIAL DE COTAÇÕES",
     subtitulo: "Acompanhamento de Negociações e Cenários de Compras",
-    dataInicio, dataFim, kpisHtml, conteudoHtml
+    ...contexto, kpisHtml, conteudoHtml
   }));
 }

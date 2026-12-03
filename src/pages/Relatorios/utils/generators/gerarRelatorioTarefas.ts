@@ -1,6 +1,7 @@
 import { gerarHtmlBaseRelatorio, abrirPdfEmNovaAba } from "../pdfBaseTemplate";
+import type { ContextoRelatorio } from "../pdfBaseTemplate";
 
-export function gerarRelatorioTarefas(dados: any[], dataInicio: string, dataFim: string) {
+export function gerarRelatorioTarefas(dados: any[], contexto: ContextoRelatorio) {
   const total = dados.length;
   const concluidas = dados.filter((t) => t.status === "Concluída" || t.status === "Finalizada").length;
   const tempoTotalMin = dados.reduce((acc, t) => acc + Number(t.tempo_gasto_minutos || 0), 0);
@@ -41,6 +42,6 @@ export function gerarRelatorioTarefas(dados: any[], dataInicio: string, dataFim:
   abrirPdfEmNovaAba(gerarHtmlBaseRelatorio({
     titulo: "RELATÓRIO DE GESTÃO DE TAREFAS E PRODUTIVIDADE",
     subtitulo: "Acompanhamento de Atividades Operacionais e Eficiência",
-    dataInicio, dataFim, kpisHtml, conteudoHtml
+    ...contexto, kpisHtml, conteudoHtml
   }));
 }

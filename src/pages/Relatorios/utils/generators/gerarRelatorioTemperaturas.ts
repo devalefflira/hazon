@@ -1,6 +1,7 @@
 import { gerarHtmlBaseRelatorio, abrirPdfEmNovaAba } from "../pdfBaseTemplate";
+import type { ContextoRelatorio } from "../pdfBaseTemplate";
 
-export function gerarRelatorioTemperaturas(dados: any[], dataInicio: string, dataFim: string) {
+export function gerarRelatorioTemperaturas(dados: any[], contexto: ContextoRelatorio) {
   const total = dados.length;
   const naoConformes = dados.filter((t) => t.status_resultado === "Não Conforme" || t.status_resultado === "Crítico").length;
   const conformes = total - naoConformes;
@@ -41,6 +42,6 @@ export function gerarRelatorioTemperaturas(dados: any[], dataInicio: string, dat
   abrirPdfEmNovaAba(gerarHtmlBaseRelatorio({
     titulo: "RELATÓRIO DE MONITORAMENTO DE TEMPERATURAS",
     subtitulo: "Controle da Cadeia de Frio e Conformidade Sanitária",
-    dataInicio, dataFim, kpisHtml, conteudoHtml
+    ...contexto, kpisHtml, conteudoHtml
   }));
 }
