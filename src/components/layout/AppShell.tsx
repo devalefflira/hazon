@@ -23,7 +23,7 @@ function SidebarDesktop() {
   const { permissoes } = useSessao();
 
   return (
-    <aside className="hidden lg:flex w-60 shrink-0 flex-col sticky top-0 h-dvh bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800">
+    <aside className="shell-navegacao hidden lg:flex w-60 shrink-0 flex-col sticky top-0 h-dvh bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800">
       <div className="h-16 px-4 flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800">
         <NavLink to="/home" className="flex items-center gap-2.5 min-w-0">
           <span className="w-9 h-9 rounded-xl bg-[#09797a] text-white flex items-center justify-center font-black shrink-0">
@@ -98,7 +98,7 @@ function BarraInferiorMobile() {
   return (
     <nav
       aria-label="Navegação principal"
-      className="lg:hidden fixed inset-x-0 bottom-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800"
+      className="shell-navegacao lg:hidden fixed inset-x-0 bottom-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800"
       style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
     >
       <ul className="flex items-stretch gap-1 px-2 py-1 max-w-3xl mx-auto">
@@ -134,10 +134,10 @@ export function ShellAutenticado() {
   if (!empresaAtiva) return <Outlet />;
 
   return (
-    <div className="min-h-dvh flex bg-slate-100 dark:bg-slate-950">
+    <div className="min-h-dvh flex bg-slate-100 dark:bg-slate-950 has-[[data-inventario-contagem]]:[&_.shell-navegacao]:hidden">
       <SidebarDesktop />
-      <div className="flex-1 min-w-0 pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-0">
-        <div className="lg:hidden px-3 py-2 border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex-1 min-w-0 pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-0 has-[[data-inventario-contagem]]:pb-0">
+        <div className="shell-navegacao lg:hidden px-3 py-2 border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
           <SeletorEmpresa />
         </div>
         <Outlet />

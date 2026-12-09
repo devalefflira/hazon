@@ -1,373 +1,314 @@
-import { useState, useEffect } from 'react';
-import { inventarioService } from './services/inventarioService';
-import type { EscopoInventario, LocalCaptura } from './services/inventarioService';
+import { useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, ClipboardList, FileDown, Layers, MapPin, Plus, Trash2 } from 'lucide-react';
+import { useSessao } from '../../lib/sessao/useSessao';
 import CapturaItem from './components/CapturaItem';
 import SelecionarEscopo from './components/SelecionarEscopo';
-
-interface UsuarioLogado {
-  id: string;
-  nome: string;
-  perfil: string;
-}
+import { inventarioService } from './services/inventarioService';
+import type {
+  EscopoInventario, InventarioAtivo, InventarioHistorico, ItemInventariado, LocalCaptura, TipoColeta
+} from './types/inventario';
+import { dataBrasileira, horaLocal, mensagemErro } from './utils/contagemInventario';
+import { descreverEscopo } from './utils/escopoInventario';
 
 interface InventarioProps {
   onVoltarParaHome: () => void;
-  usuarioLogado: UsuarioLogado | null;
+  usuarioLogado: { id: string } | null;
 }
 
-type SubTela = 'dashboard' | 'selecionar_local' | 'selecionar_escopo' | 'contagem';
+type Etapa = 'historico' | 'local' | 'tipo' | 'escopo' | 'coleta';
+
+const botao = 'min-h-12 rounded-xl px-4 text-sm font-bold active:scale-95 transition-all disabled:opacity-50';
+const primario = `${botao} bg-[#09797a] text-white hover:bg-[#075f60]`;
+const neutro = `${botao} border border-slate-300 bg-white text-slate-800 hover:bg-teal-50`;
+const perigo = `${botao} inline-flex items-center gap-2 border border-red-200 bg-white text-red-700 hover:bg-red-50`;
+const campo = 'mt-1 block w-full min-h-12 rounded-xl border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus:outline-2 focus:outline-[#09797a]';
+
+function escopoDaColeta(coleta: InventarioAtivo): EscopoInventario | null {
+  if (coleta.tipo_coleta === 'Geral' || !coleta.departamento || !coleta.secao) return null;
+  return { departamento: coleta.departamento, secao: coleta.secao, categoria: coleta.categoria };
+}
 
 export default function Inventario({ onVoltarParaHome, usuarioLogado }: InventarioProps) {
-  const [subTela, setSubTela] = useState<SubTela>('dashboard');
-  const [listaInventarios, setListaInventarios] = useState<any[]>([]);
+  const { empresaAtiva } = useSessao();
+  const [etapa, setEtapa] = useState<Etapa>('historico');
+  const [historico, setHistorico] = useState<InventarioHistorico[]>([]);
   const [locais, setLocais] = useState<LocalCaptura[]>([]);
-  const [sessaoAtiva, setSessaoAtiva] = useState<any>(null);
-  const [localSelecionado, setLocalSelecionado] = useState<string>('');
-
-  // Estados dos inputs de Filtro
-  const [inputUsuario, setInputUsuario] = useState('');
-  const [inputLocal, setInputLocal] = useState('');
-
-  // Filtros Aplicados de fato na listagem
-  const [filtroUsuarioAplicado, setFiltroUsuarioAplicado] = useState('');
-  const [filtroLocalAplicado, setFiltroLocalAplicado] = useState('');
-
-  const [loading, setLoading] = useState(true);
+  const [coleta, setColeta] = useState<InventarioAtivo>();
+  const [itens, setItens] = useState<ItemInventariado[]>([]);
+  const [localId, setLocalId] = useState('');
+  const [somenteConsulta, setSomenteConsulta] = useState(false);
+  const [filtroOperador, setFiltroOperador] = useState('');
+  const [filtroLocal, setFiltroLocal] = useState('');
+  const [selecionados, setSelecionados] = useState<string[]>([]);
+  const [carregando, setCarregando] = useState(true);
+  const [exportando, setExportando] = useState(false);
+  const [excluindo, setExcluindo] = useState<string | null>(null);
   const [erro, setErro] = useState('');
+  const [aviso, setAviso] = useState('');
 
-  const carregarDashboard = async () => {
+  const carregarHistorico = useCallback(async () => {
+    setCarregando(true);
+    setErro('');
     try {
-      setLoading(true);
-      const invs = await inventarioService.listarInventarios();
-      const locs = await inventarioService.listarLocaisCaptura();
-      setListaInventarios(invs);
-      setLocais(locs);
-    } catch (err) {
-      setErro('Erro ao carregar histórico de auditorias.');
+      const [coletas, locaisDisponiveis] = await Promise.all([
+        inventarioService.listarInventarios(), inventarioService.listarLocaisCaptura()
+      ]);
+      setHistorico(coletas);
+      setLocais(locaisDisponiveis);
+      setSelecionados(ids => ids.filter(id => coletas.some(inv => inv.id === id && inv.status === 'Finalizado')));
+    } catch (falha) {
+      setErro(mensagemErro(falha));
     } finally {
-      setLoading(false);
+      setCarregando(false);
     }
-  };
+  }, []);
 
+  const usuarioId = usuarioLogado?.id;
   useEffect(() => {
-    if (usuarioLogado?.id) {
-      carregarDashboard();
-    }
-  }, [usuarioLogado]);
+    if (usuarioId) void carregarHistorico();
+  }, [usuarioId, carregarHistorico]);
 
-  const handleAplicarFiltros = () => {
-    setFiltroUsuarioAplicado(inputUsuario);
-    setFiltroLocalAplicado(inputLocal);
-  };
+  function iniciarColeta() {
+    setErro('');
+    setAviso('');
+    setColeta(undefined);
+    setItens([]);
+    setLocalId('');
+    setEtapa('local');
+  }
 
-  const handleLimparFiltros = () => {
-    setInputUsuario('');
-    setInputLocal('');
-    setFiltroUsuarioAplicado('');
-    setFiltroLocalAplicado('');
-  };
-
-  const handleIniciarNovaColeta = async () => {
-    if (!usuarioLogado) return;
+  async function configurarColeta(tipo: TipoColeta, escopo: EscopoInventario | null) {
+    if (!usuarioId || !localId) return;
+    setErro('');
+    setCarregando(true);
     try {
-      setLoading(true);
-      const novaSessao = await inventarioService.criarNovoInventario(usuarioLogado.id);
-      setSessaoAtiva(novaSessao);
-      setLocalSelecionado('');
-      setSubTela('selecionar_local');
-    } catch (err) {
-      setErro('Falha ao abrir nova contagem.');
+      const nova = await inventarioService.prepararColeta(usuarioId, localId, tipo, escopo, coleta);
+      setColeta(nova);
+      setSomenteConsulta(false);
+      setEtapa('coleta');
+    } catch (falha) {
+      setErro(mensagemErro(falha));
     } finally {
-      setLoading(false);
+      setCarregando(false);
     }
-  };
+  }
 
-  const handleAbrirCard = (inventario: any) => {
-    setSessaoAtiva(inventario);
-    // Recupera o primeiro local associado à sessão se houver, ou deixa pronto para escolha
-    const primeiroLocal = inventario.inventario_itens?.[0]?.local_captura_id || '';
-    setLocalSelecionado(primeiroLocal);
-
-    const possuiEscopo = Boolean(inventario.departamento && inventario.secao);
-
-    // Coleta em andamento sem escopo (criada antes desta etapa): completa o fluxo antes de contar
-    if (inventario.status !== 'Finalizado' && !possuiEscopo) {
-      setSubTela(primeiroLocal ? 'selecionar_escopo' : 'selecionar_local');
-      return;
-    }
-
-    setSubTela('contagem');
-  };
-
-  const handleSetaVoltar = () => {
-    if (subTela === 'contagem' && sessaoAtiva?.status === 'Em Andamento') {
-      carregarDashboard();
-      setSubTela('dashboard');
-    } else if (subTela === 'selecionar_escopo') {
-      setSubTela('selecionar_local');
-    } else if (subTela === 'selecionar_local') {
-      setSubTela('dashboard');
-    } else {
-      onVoltarParaHome();
-    }
-  };
-
-  const handleConfirmarEscopo = async (escopo: EscopoInventario) => {
-    if (!sessaoAtiva) return;
+  async function abrirColeta(inv: InventarioHistorico, editar: boolean) {
+    setErro('');
+    setAviso('');
+    setCarregando(true);
     try {
-      setLoading(true);
-      await inventarioService.definirEscopoInventario(sessaoAtiva.id, escopo);
-      setSessaoAtiva({
-        ...sessaoAtiva,
-        departamento: escopo.departamento,
-        secao: escopo.secao,
-        categoria: escopo.categoria
-      });
-      setSubTela('contagem');
-    } catch (err) {
-      setErro('Falha ao salvar o escopo da coleta.');
+      const linhas = await inventarioService.listarItensDoInventario(inv.id);
+      const padrao = inv.local_padrao_id ?? linhas[0]?.local_captura_id ?? '';
+      setColeta(inv);
+      setLocalId(padrao);
+      setItens(linhas);
+      setSomenteConsulta(inv.status === 'Finalizado' && !editar);
+      if (inv.status !== 'Finalizado' && !inv.tipo_coleta && !escopoDaColeta(inv)) {
+        setEtapa(padrao ? 'tipo' : 'local');
+      } else if ((editar || inv.status !== 'Finalizado') && !padrao) {
+        setEtapa('local');
+      } else {
+        setEtapa('coleta');
+      }
+    } catch (falha) {
+      setErro(mensagemErro(falha));
     } finally {
-      setLoading(false);
+      setCarregando(false);
     }
-  };
+  }
 
-  const handleSalvarColeta = async () => {
-    if (!sessaoAtiva) return;
+  function fecharColeta() {
+    setColeta(undefined);
+    setItens([]);
+    setEtapa('historico');
+    void carregarHistorico();
+  }
+
+  function voltar() {
+    setErro('');
+    if (etapa === 'escopo') setEtapa('tipo');
+    else if (etapa === 'tipo') setEtapa('local');
+    else if (etapa === 'local') setEtapa('historico');
+    else onVoltarParaHome();
+  }
+
+  async function exportar(coletas: InventarioHistorico[]) {
+    if (!empresaAtiva || !coletas.length) return;
+    setExportando(true);
+    setErro('');
     try {
-      setLoading(true);
-      await inventarioService.finalizarInventario(sessaoAtiva.id);
-      carregarDashboard();
-      setSubTela('dashboard');
-    } catch (err) {
-      setErro('Erro ao finalizar o inventário.');
-      setLoading(false);
+      const { gerarPdfInventario } = await import('./utils/pdfInventario');
+      const dados = [];
+      for (const inv of coletas) {
+        dados.push({ coleta: inv, itens: await inventarioService.listarItensDoInventario(inv.id) });
+      }
+      gerarPdfInventario(empresaAtiva.nome_fantasia, dados);
+    } catch (falha) {
+      setErro(mensagemErro(falha));
+    } finally {
+      setExportando(false);
     }
-  };
+  }
 
-  const handleCancelarColeta = async () => {
-    if (!sessaoAtiva) return;
-    const conf = window.confirm("Deseja realmente cancelar? Todos os dados coletados nesta sessão serão perdidos.");
-    if (!conf) return;
+  async function excluirColeta(inv: InventarioHistorico) {
+    if (excluindo || exportando) return;
+    if (!window.confirm(`Excluir definitivamente a coleta ${inv.codigo_customizado} e todos os itens contabilizados nela?`)) return;
 
+    setExcluindo(inv.id);
+    setErro('');
+    setAviso('');
     try {
-      setLoading(true);
-      await inventarioService.deletarInventario(sessaoAtiva.id);
-      carregarDashboard();
-      setSubTela('dashboard');
-    } catch (err) {
-      setErro('Erro ao abortar inventário.');
-      setLoading(false);
+      await inventarioService.excluirColeta(inv);
+      setHistorico(atual => atual.filter(item => item.id !== inv.id));
+      setSelecionados(atual => atual.filter(id => id !== inv.id));
+      setAviso(`Coleta ${inv.codigo_customizado} excluída.`);
+    } catch (falha) {
+      if (falha && typeof falha === 'object' && 'code' in falha) {
+        if (falha.code === '40001' || falha.code === 'P0002') await carregarHistorico();
+      }
+      setErro(mensagemErro(falha));
+    } finally {
+      setExcluindo(null);
     }
-  };
+  }
 
-  const formatarData = (d: string) => d.split('-').reverse().join('/');
+  if (etapa === 'coleta' && coleta && empresaAtiva) {
+    return (
+      <CapturaItem key={`${coleta.id}:${somenteConsulta ? 'consulta' : 'contagem'}`} coleta={coleta} itensIniciais={itens} locais={locais}
+        localPadrao={localId} escopo={escopoDaColeta(coleta)} empresa={empresaAtiva.nome_fantasia}
+        somenteConsulta={somenteConsulta} onEditar={() => setSomenteConsulta(false)} onFechar={fecharColeta} />
+    );
+  }
 
-  const formatarHoraComAjuste = (timeStr: string) => {
-    if (!timeStr) return '00:00';
-    const [horas, minutos] = timeStr.split(':').map(Number);
-    let horasAjustadas = horas - 3;
-    if (horasAjustadas < 0) horasAjustadas += 24;
-    return `${String(horasAjustadas).padStart(2, '0')}:${String(minutos).padStart(2, '0')}`;
-  };
-
-  // CORRIGIDO: Lógica de filtros cruzados funcional baseada nos botões de ação
-  const inventariosFiltrados = listaInventarios.filter(inv => {
-    const matchUser = filtroUsuarioAplicado 
-      ? inv.usuarios?.nome.toLowerCase().includes(filtroUsuarioAplicado.toLowerCase()) 
-      : true;
-
-    // Varre os itens internos para validar se algum pertence ao local filtrado
-    const matchLocal = filtroLocalAplicado
-      ? inv.inventario_itens?.some((item: any) => item.local_captura_id === filtroLocalAplicado)
-      : true;
-
-    return matchUser && matchLocal;
-  });
-
-  // Helper para obter os nomes dos locais mapeados na sessão
-  const obterNomesLocaisSessao = (inv: any) => {
-    if (!inv.inventario_itens || inv.inventario_itens.length === 0) return 'Não informado';
-    const nomes: string[] = [];
-    inv.inventario_itens.forEach((item: any) => {
-      const nome = item.locais_captura?.nome;
-      if (nome && !nomes.includes(nome)) nomes.push(nome);
-    });
-    return nomes.join(', ');
-  };
-
-  // Escopo da sessão atual, repassado à contagem para validar cada bipagem
-  const escopoSessao: EscopoInventario | null =
-    sessaoAtiva?.departamento && sessaoAtiva?.secao
-      ? {
-          departamento: sessaoAtiva.departamento,
-          secao: sessaoAtiva.secao,
-          categoria: sessaoAtiva.categoria ?? null
-        }
-      : null;
+  const visiveis = historico.filter(inv =>
+    (inv.usuarios?.nome ?? '').toLocaleLowerCase('pt-BR').includes(filtroOperador.trim().toLocaleLowerCase('pt-BR'))
+    && (!filtroLocal || inv.local_padrao_id === filtroLocal || inv.inventario_itens.some(item => item.local_captura_id === filtroLocal))
+  );
+  const relatorioSelecionado = historico.filter(inv => selecionados.includes(inv.id) && inv.status === 'Finalizado');
 
   return (
-    <div className="min-h-screen bg-gray-100 flex justify-center items-start p-4 font-sans selection:bg-transparent">
-      <div className="w-full max-w-95 bg-white rounded-4xl shadow-xl px-5 py-6 flex flex-col min-h-150 relative">
-        
-        <div className="flex items-center w-full mb-4 border-b border-gray-100 pb-3 select-none">
-          <button onClick={handleSetaVoltar} className="p-2 hover:bg-gray-100 rounded-full mr-1.5 transition-all">
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="#09797a" className="w-5 h-5">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7m-7.5 7h16.5" />
-            </svg>
+    <div className="min-h-dvh bg-slate-100 px-3 py-4 text-slate-900 sm:px-6 sm:py-6">
+      <div className={`mx-auto ${etapa === 'historico' ? 'max-w-6xl' : 'max-w-xl'} space-y-4 rounded-3xl bg-white p-4 shadow-sm sm:p-6`}>
+        <header className="flex items-center gap-3 border-b border-slate-200 pb-4">
+          <button type="button" aria-label="Voltar" onClick={voltar} disabled={carregando || !!excluindo} className={neutro}>
+            <ArrowLeft size={20} />
           </button>
-          <div className="flex flex-col">
-            <h1 className="text-[#09797a] font-black text-lg tracking-tight">Módulo Inventário</h1>
+          <div>
+            <h1 className="text-lg font-black text-[#09797a] sm:text-2xl">Inventário</h1>
+            {etapa !== 'historico' && <p className="text-sm text-slate-700">Configurar coleta</p>}
           </div>
-        </div>
-
-        {erro && <div className="bg-red-50 text-red-600 text-xs p-2.5 rounded-xl text-center font-bold mb-3">{erro}</div>}
-
-        {loading ? (
-          <div className="flex flex-col flex-1 justify-center items-center py-12 gap-2">
-            <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-[#09797a]"></div>
-            <span className="text-[11px] text-gray-400 italic">Processando requisições...</span>
-          </div>
-        ) : (
-          <div className="flex flex-col flex-1">
-            
-            {subTela === 'dashboard' && (
-              <div className="flex flex-col flex-1 animate-fadeIn">
-                <button
-                  onClick={handleIniciarNovaColeta}
-                  className="w-full h-11 bg-[#09797a] text-white rounded-xl text-xs font-extrabold shadow-sm active:scale-98 transition-all flex justify-center items-center gap-1.5 mb-4"
-                >
-                  🚀 Iniciar Nova Coleta
-                </button>
-
-                <div className="bg-gray-50 border border-gray-200 p-3 rounded-2xl flex flex-col gap-2 mb-4">
-                  <span className="text-[10px] font-black text-gray-400 uppercase tracking-wider pl-0.5">Filtros de Pesquisa</span>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <input 
-                      type="text" 
-                      placeholder="Filtrar Usuário..." 
-                      value={inputUsuario}
-                      onChange={(e) => setInputUsuario(e.target.value)}
-                      className="bg-white border text-[11px] font-semibold rounded-lg px-2 h-8 outline-none focus:border-[#09797a]"
-                    />
-                    <select 
-                      value={inputLocal}
-                      onChange={(e) => setInputLocal(e.target.value)}
-                      className="bg-white border text-[11px] font-semibold rounded-lg px-1 h-8 outline-none text-gray-500"
-                    >
-                      <option value="">Todos Locais</option>
-                      {locais.map(l => <option key={l.id} value={l.id}>{l.nome}</option>)}
-                    </select>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 mt-1">
-                    <button 
-                      onClick={handleLimparFiltros} 
-                      className="h-7 bg-white border border-gray-300 text-gray-600 rounded-lg text-[10px] font-bold uppercase transition-all active:scale-95"
-                    >
-                      🧹 Limpar
-                    </button>
-                    <button 
-                      onClick={handleAplicarFiltros} 
-                      className="h-7 bg-[#09797a] text-white rounded-lg text-[10px] font-bold uppercase transition-all active:scale-95 shadow-xs"
-                    >
-                      🔍 Filtrar
-                    </button>
-                  </div>
-                </div>
-
-                <span className="text-[10px] font-black text-gray-500 uppercase tracking-wider pl-1 mb-2 block">Coletas Realizadas ({inventariosFiltrados.length})</span>
-                <div className="flex flex-col gap-2.5 max-h-75 overflow-y-auto pr-1">
-                  {inventariosFiltrados.length === 0 ? (
-                    <div className="text-center py-8 text-xs text-gray-400 italic">Nenhum inventário registrado.</div>
-                  ) : (
-                    inventariosFiltrados.map((inv) => (
-                      <div key={inv.id} className="bg-white border border-gray-200 rounded-2xl p-3 flex flex-col gap-1.5 shadow-xs relative">
-                        <div className="flex justify-between items-center">
-                          <span className="font-mono text-xs font-bold text-gray-700">{inv.codigo_customizado}</span>
-                          <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-md ${
-                            inv.status === 'Finalizado' ? 'bg-red-50 text-red-600 border border-red-100' : 'bg-emerald-50 text-emerald-700 border border-emerald-100'
-                          }`}>
-                            {inv.status}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-gray-400 font-medium flex flex-col gap-0.5">
-                          <p>📅 {formatarData(inv.data_registro)} às {formatarHoraComAjuste(inv.hora_registro)}</p>
-                          <p>👤 Operador: <span className="font-bold text-gray-600">{inv.usuarios?.nome || 'Hazon User'}</span></p>
-                          {/* CORRIGIDO: Exibe os locais de coleta reais obtidos de forma agregada */}
-                          <p>📍 Local: <span className="font-bold text-[#09797a]">{obterNomesLocaisSessao(inv)}</span></p>
-                        </div>
-                        <button
-                          onClick={() => handleAbrirCard(inv)}
-                          className="w-full h-8 bg-gray-50 hover:bg-[#09797a]/5 border text-[#09797a] font-bold text-xs rounded-xl transition-all mt-1 flex justify-center items-center"
-                        >
-                          {inv.status === 'Finalizado' ? '🔍 Visualizar Itens' : '✏️ Continuar Contagem'}
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            )}
-
-            {subTela === 'selecionar_local' && (
-              <div className="flex flex-col flex-1 justify-center items-center text-center px-1 animate-fadeIn">
-                <div className="w-14 h-14 bg-[#09797a]/10 rounded-full flex justify-center items-center mb-3">
-                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="#09797a" className="w-7 h-7">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25s-7.5-4.108-7.5-11.25a7.5 7.5 0 1 1 15 0Z" />
-                  </svg>
-                </div>
-                <h2 className="text-gray-700 font-extrabold text-base mb-1">Onde você está coletando?</h2>
-                <p className="text-xs text-gray-400 font-medium mb-4">Selecione o local atual para destravar a contagem física.</p>
-                
-                <select
-                  value={localSelecionado}
-                  onChange={(e) => {
-                    setLocalSelecionado(e.target.value);
-                    if (e.target.value) setSubTela('selecionar_escopo');
-                  }}
-                  className="w-full bg-gray-50 border border-gray-300 rounded-xl px-3 h-12 text-xs font-semibold outline-none focus:border-[#09797a]"
-                >
-                  <option value="">Selecione um local...</option>
-                  {locais.map(l => <option key={l.id} value={l.id}>{l.nome}</option>)}
+        </header>
+        {erro && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-800">{erro}</p>}
+        {aviso && <p role="status" className="rounded-xl bg-teal-50 p-3 text-sm font-semibold text-teal-900">{aviso}</p>}
+        {carregando ? (
+          <p role="status" className="p-4 text-sm font-semibold">Carregando inventário…</p>
+        ) : etapa === 'historico' ? (
+          <>
+            <button type="button" onClick={iniciarColeta} disabled={!!excluindo} className={`${primario} flex w-full items-center justify-center gap-2 sm:w-auto`}>
+              <Plus size={20} /> Iniciar uma Nova Coleta
+            </button>
+            <div className="grid gap-3 rounded-2xl bg-slate-100 p-3 sm:grid-cols-2">
+              <label className="text-sm font-semibold">Operador
+                <input type="search" value={filtroOperador} onChange={evento => setFiltroOperador(evento.target.value)}
+                  className={campo} placeholder="Filtrar por nome" />
+              </label>
+              <label className="text-sm font-semibold">Local de coleta
+                <select value={filtroLocal} onChange={evento => setFiltroLocal(evento.target.value)} className={campo}>
+                  <option value="">Todos os locais</option>
+                  {locais.map(local => <option key={local.id} value={local.id}>{local.nome}</option>)}
                 </select>
-              </div>
-            )}
+              </label>
+            </div>
 
-            {subTela === 'selecionar_escopo' && (
-              <SelecionarEscopo onConfirmar={handleConfirmarEscopo} />
-            )}
-
-            {subTela === 'contagem' && sessaoAtiva && (
-              <div className="flex flex-col flex-1 animate-fadeIn">
-                <div className="bg-gray-50 border border-gray-200 rounded-2xl p-3 mb-4 flex flex-col gap-1.5 select-none">
-                  <div className="flex justify-between items-center text-[10px] font-bold text-gray-400 uppercase">
-                    <span>Responsável: <span className="text-gray-600">{usuarioLogado?.nome}</span></span>
-                    <span className="font-mono">Nº {sessaoAtiva.codigo_customizado}</span>
-                  </div>
-                  
-                  {sessaoAtiva.status === 'Em Andamento' && (
-                    <div className="grid grid-cols-2 gap-2 mt-1">
-                      <button onClick={handleCancelarColeta} className="h-8 bg-red-50 border border-red-200 text-red-600 rounded-lg text-[10px] font-black uppercase tracking-wider active:scale-95 transition-all">
-                        ❌ Cancelar Coleta
-                      </button>
-                      <button onClick={handleSalvarColeta} className="h-8 bg-emerald-600 text-white rounded-lg text-[10px] font-black uppercase tracking-wider active:scale-95 transition-all shadow-xs">
-                        💾 Salvar Coleta
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-black">Histórico de coletas</h2>
+              {selecionados.length > 0 && <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={() => setSelecionados([])} className={neutro}>Limpar seleção</button>
+                <button type="button" disabled={exportando || !!excluindo || !relatorioSelecionado.length} onClick={() => void exportar(relatorioSelecionado)}
+                  className={`${primario} flex items-center gap-2`}>
+                  <FileDown size={18} /> PDF de {relatorioSelecionado.length} coleta(s)
+                </button>
+              </div>}
+            </div>
+            {exportando && <p role="status" className="text-sm font-semibold text-teal-800">Gerando relatório…</p>}
+            {erro && !historico.length && <button type="button" onClick={() => void carregarHistorico()} className={neutro}>Tentar novamente</button>}
+            {visiveis.length === 0 && <p className="py-4 text-sm text-slate-600">Nenhuma coleta encontrada.</p>}
+            <div className="grid gap-3 xl:grid-cols-2">
+              {visiveis.map(inv => {
+                const finalizada = inv.status === 'Finalizado';
+                const idsLocais = new Set(inv.inventario_itens.map(item => item.local_captura_id));
+                if (idsLocais.size === 0 && inv.local_padrao_id) idsLocais.add(inv.local_padrao_id);
+                const nomes = locais.filter(local => idsLocais.has(local.id)).map(local => local.nome);
+                const escopo = escopoDaColeta(inv);
+                return (
+                  <article key={inv.id} className="min-w-0 space-y-2.5 rounded-2xl border border-slate-200 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="font-black">{inv.codigo_customizado}</h3>
+                      <span className="rounded-lg bg-teal-50 px-2 py-1 text-xs font-bold text-teal-900">{finalizada ? 'Finalizada' : 'Em andamento'}</span>
+                    </div>
+                    <p className="text-sm text-slate-700">{dataBrasileira(inv.data_registro)} às {horaLocal(inv.data_registro, inv.hora_registro)} · {inv.usuarios?.nome ?? 'Operador não informado'}</p>
+                    <p className="break-words text-sm font-semibold">{escopo ? descreverEscopo(escopo) : inv.tipo_coleta ?? (finalizada ? 'Geral' : 'Escopo pendente')}</p>
+                    <p className="flex items-start gap-1.5 break-words text-sm text-slate-700">
+                      <MapPin size={17} className="mt-0.5 shrink-0" />
+                      <span>{nomes.join(', ') || 'Local não informado'}</span>
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {finalizada ? (
+                        <>
+                          <button type="button" className={neutro} disabled={!!excluindo} onClick={() => void abrirColeta(inv, false)}>Ver itens</button>
+                          <button type="button" className={neutro} disabled={!!excluindo} onClick={() => void abrirColeta(inv, true)}>Editar</button>
+                          <button type="button" className={neutro} disabled={exportando || !!excluindo} onClick={() => void exportar([inv])}>PDF</button>
+                          <label className="flex min-h-12 items-center gap-2 px-2 text-sm font-semibold">
+                            <input type="checkbox" checked={selecionados.includes(inv.id)} className="h-5 w-5 accent-[#09797a]"
+                              onChange={evento => {
+                                const marcar = evento.target.checked;
+                                setSelecionados(ids => marcar ? [...ids, inv.id] : ids.filter(id => id !== inv.id));
+                              }} />
+                            Consolidar
+                          </label>
+                        </>
+                      ) : <button type="button" className={primario} disabled={!!excluindo} onClick={() => void abrirColeta(inv, true)}>Continuar contagem</button>}
+                      <button type="button" className={perigo} disabled={!!excluindo || exportando}
+                        aria-label={`Excluir coleta ${inv.codigo_customizado}`} onClick={() => void excluirColeta(inv)}>
+                        <Trash2 size={16} aria-hidden="true" /> {excluindo === inv.id ? 'Excluindo…' : 'Excluir coleta'}
                       </button>
                     </div>
-                  )}
-                </div>
-
-                <CapturaItem 
-                  inventarioId={sessaoAtiva.id}
-                  localCapturaId={localSelecionado}
-                  escopo={escopoSessao}
-                  somenteConsulta={sessaoAtiva.status === 'Finalizado'}
-                />
-              </div>
-            )}
-
-          </div>
-        )}
+                  </article>
+                );
+              })}
+            </div>
+          </>
+        ) : etapa === 'local' ? (
+          <section className="space-y-4">
+            <h2 className="text-lg font-black">Onde será feita a coleta?</h2>
+            {locais.length === 0 && <p className="text-sm text-slate-700">Nenhum local de coleta está cadastrado para esta empresa.</p>}
+            <label className="block text-sm font-bold">Local padrão
+              <select value={localId} onChange={evento => setLocalId(evento.target.value)} className={campo}>
+                <option value="">Selecione um local</option>
+                {locais.map(local => <option key={local.id} value={local.id}>{local.nome}</option>)}
+              </select>
+            </label>
+            <button type="button" disabled={!localId} onClick={() => {
+              const escopo = coleta && escopoDaColeta(coleta);
+              if (escopo) void configurarColeta('Departamentalizada', escopo);
+              else if (coleta?.status === 'Finalizado') void configurarColeta('Geral', null);
+              else setEtapa('tipo');
+            }} className={`${primario} w-full`}>Continuar</button>
+          </section>
+        ) : etapa === 'tipo' ? (
+          <section className="space-y-3">
+            <h2 className="text-lg font-black">Qual é o tipo de coleta?</h2>
+            <button type="button" className={`${neutro} flex w-full items-center gap-3 py-3 text-left`} onClick={() => void configurarColeta('Geral', null)}>
+              <ClipboardList size={24} className="shrink-0 text-[#09797a]" />
+              <span><strong className="block">Geral</strong><span className="font-normal">Conte produtos de qualquer departamento.</span></span>
+            </button>
+            <button type="button" className={`${neutro} flex w-full items-center gap-3 py-3 text-left`} onClick={() => setEtapa('escopo')}>
+              <Layers size={24} className="shrink-0 text-[#09797a]" />
+              <span><strong className="block">Departamentalizada</strong><span className="font-normal">Limite a contagem ao departamento, à seção e, se quiser, à categoria.</span></span>
+            </button>
+          </section>
+        ) : etapa === 'escopo' && <SelecionarEscopo onConfirmar={escopo => void configurarColeta('Departamentalizada', escopo)} />}
       </div>
     </div>
   );

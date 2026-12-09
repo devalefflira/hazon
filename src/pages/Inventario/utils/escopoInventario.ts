@@ -1,5 +1,5 @@
 // Arquivo: src/pages/Inventario/utils/escopoInventario.ts
-import type { EscopoInventario, HierarquiaProduto } from '../services/inventarioService';
+import type { EscopoInventario } from '../types/inventario';
 
 export type ResultadoValidacaoEscopo =
   | { valido: true }
@@ -75,10 +75,10 @@ const distintosOrdenados = (valores: string[]): string[] => {
   return Array.from(mapa.values()).sort((a, b) => a.localeCompare(b, 'pt-BR'));
 };
 
-export const extrairDepartamentos = (hierarquia: HierarquiaProduto[]): string[] =>
+export const extrairDepartamentos = (hierarquia: EscopoInventario[]): string[] =>
   distintosOrdenados(hierarquia.map((item) => item.departamento));
 
-export const extrairSecoes = (hierarquia: HierarquiaProduto[], departamento: string): string[] => {
+export const extrairSecoes = (hierarquia: EscopoInventario[], departamento: string): string[] => {
   const chaveDep = normalizarChaveEscopo(departamento);
   return distintosOrdenados(
     hierarquia
@@ -88,7 +88,7 @@ export const extrairSecoes = (hierarquia: HierarquiaProduto[], departamento: str
 };
 
 export const extrairCategorias = (
-  hierarquia: HierarquiaProduto[],
+  hierarquia: EscopoInventario[],
   departamento: string,
   secao: string
 ): string[] => {

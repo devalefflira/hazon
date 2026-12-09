@@ -2,7 +2,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Layers } from 'lucide-react';
 import { inventarioService } from '../services/inventarioService';
-import type { EscopoInventario, HierarquiaProduto } from '../services/inventarioService';
+import type { EscopoInventario } from '../types/inventario';
 import { extrairCategorias, extrairDepartamentos, extrairSecoes } from '../utils/escopoInventario';
 
 interface SelecionarEscopoProps {
@@ -10,7 +10,7 @@ interface SelecionarEscopoProps {
 }
 
 export default function SelecionarEscopo({ onConfirmar }: SelecionarEscopoProps) {
-  const [hierarquia, setHierarquia] = useState<HierarquiaProduto[]>([]);
+  const [hierarquia, setHierarquia] = useState<EscopoInventario[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [erroCarga, setErroCarga] = useState('');
 
@@ -80,7 +80,7 @@ export default function SelecionarEscopo({ onConfirmar }: SelecionarEscopoProps)
       </div>
 
       <h2 className="text-gray-700 font-extrabold text-base mb-1">Qual o escopo da coleta?</h2>
-      <p className="text-xs text-gray-400 font-medium mb-5 max-w-65">
+      <p className="text-xs text-slate-600 font-medium mb-5 max-w-65">
         Departamento e Seção são obrigatórios. Somente produtos deste escopo poderão ser contados.
       </p>
 
@@ -98,7 +98,7 @@ export default function SelecionarEscopo({ onConfirmar }: SelecionarEscopoProps)
             <select
               value={departamento}
               onChange={(e) => handleDepartamento(e.target.value)}
-              className="w-full bg-gray-50 border border-gray-300 rounded-xl px-3 h-11 text-xs font-semibold outline-none focus:border-[#09797a]"
+              className="w-full bg-gray-50 border border-gray-300 rounded-xl px-3 h-12 text-base font-semibold outline-none focus:border-[#09797a]"
             >
               <option value="">Selecione um departamento...</option>
               {departamentos.map((d) => (
@@ -113,7 +113,7 @@ export default function SelecionarEscopo({ onConfirmar }: SelecionarEscopoProps)
               value={secao}
               disabled={!departamento}
               onChange={(e) => handleSecao(e.target.value)}
-              className="w-full bg-gray-50 border border-gray-300 rounded-xl px-3 h-11 text-xs font-semibold outline-none focus:border-[#09797a] disabled:opacity-50"
+              className="w-full bg-gray-50 border border-gray-300 rounded-xl px-3 h-12 text-base font-semibold outline-none focus:border-[#09797a] disabled:opacity-50"
             >
               <option value="">{departamento ? 'Selecione uma seção...' : 'Escolha o departamento primeiro'}</option>
               {secoes.map((s) => (
@@ -128,7 +128,7 @@ export default function SelecionarEscopo({ onConfirmar }: SelecionarEscopoProps)
               value={categoria}
               disabled={!secao}
               onChange={(e) => setCategoria(e.target.value)}
-              className="w-full bg-gray-50 border border-gray-300 rounded-xl px-3 h-11 text-xs font-semibold outline-none focus:border-[#09797a] disabled:opacity-50"
+              className="w-full bg-gray-50 border border-gray-300 rounded-xl px-3 h-12 text-base font-semibold outline-none focus:border-[#09797a] disabled:opacity-50"
             >
               <option value="">Todas as categorias</option>
               {categorias.map((c) => (
