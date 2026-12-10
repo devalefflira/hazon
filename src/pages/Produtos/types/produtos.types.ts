@@ -24,6 +24,12 @@ export interface ProdutoDTO {
   subsetor_id?: string | null;
 }
 
+export interface ProdutoCadastro extends Pick<ProdutoDTO, 'codprod' | 'descricao' | 'codbarra' | 'departamento' | 'secao' | 'categoria'> {
+  unidade: string | null;
+  custoreal: number | null;
+  pvenda: number | null;
+}
+
 export interface CriarProdutoPayload {
   // Campos Novos
   codprod?: string;

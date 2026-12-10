@@ -100,6 +100,9 @@ export function ImportarProdutosModal({ onSucesso, onFechar }: ImportarProdutosM
           <p className="font-bold text-gray-700 uppercase mb-1">Colunas do Arquivo CSV (Separadas por vírgula ou ;):</p>
           <code className="text-[#09797a] font-black block">CODPROD, DESCRICAO, CODBARRA, UNIDADE, CUSTOREAL, PVENDA, DEPARTAMENTO, SECAO, CATEGORIA</code>
         </div>
+        <p className="text-sm text-slate-700">
+          Use o mesmo CODPROD do catálogo. Para códigos já cadastrados, somente o custo e o preço de venda são atualizados, e a margem é recalculada. Os produtos ausentes do arquivo permanecem no catálogo.
+        </p>
 
         {/* INPUT DE ARQUIVO DISCRETO */}
         <input

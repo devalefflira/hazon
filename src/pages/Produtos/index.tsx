@@ -2,6 +2,8 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { produtosService } from './services/produtosService';
 import { ImportarProdutosModal } from './components/ImportarProdutosModal';
+import CadastroProduto from './components/CadastroProduto';
+import { calcularMargem } from './utils/valoresProduto';
 import { SeletorProdutoScanner } from '../../components/SeletorProdutoScanner';
 import type { ProdutoBusca } from '../../components/SeletorProdutoScanner';
 import type { ProdutoDTO, ClassificacaoProduto } from './types/produtos.types';
@@ -12,15 +14,6 @@ interface ProdutosProps {
 
 const classeSelectFiltro =
   'w-full h-11 text-xs bg-gray-50 border border-gray-200 px-3 rounded-2xl focus:outline-none focus:border-[#09797a] font-bold text-gray-700 uppercase';
-
-// Margem sobre o preço de venda: (PV - Custo) / PV
-// Ex.: custo 6,00 com margem de 25% => PV = 6,00 / 0,75 = 8,00 => (8,00 - 6,00) / 8,00 = 25%
-function calcularMargem(custo: number | null | undefined, venda: number | null | undefined): number | null {
-  const precoVenda = Number(venda) || 0;
-  if (precoVenda <= 0) return null;
-  const precoCusto = Number(custo) || 0;
-  return ((precoVenda - precoCusto) / precoVenda) * 100;
-}
 
 function formatarMoeda(valor: number | null | undefined): string {
   return `R$ ${Number(valor || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`;
@@ -43,6 +36,8 @@ export default function Produtos({ onVoltarParaHome }: ProdutosProps) {
   const [classificacoes, setClassificacoes] = useState<ClassificacaoProduto[]>([]);
   const [versaoBusca, setVersaoBusca] = useState(0); // Usado para reiniciar o seletor de busca ao limpar filtros
   const [modalImportarAberto, setModalImportarAberto] = useState(false);
+  const [cadastroAberto, setCadastroAberto] = useState(false);
+  const [avisoCadastro, setAvisoCadastro] = useState('');
   const requisicaoAtual = useRef(0);
 
   // Aguarda a digitação/bipagem estabilizar antes de consultar o banco
@@ -76,12 +71,14 @@ export default function Produtos({ onVoltarParaHome }: ProdutosProps) {
     carregarProdutos();
   }, [carregarProdutos]);
 
-  useEffect(() => {
+  const carregarClassificacoes = useCallback(() => {
     produtosService
       .listarClassificacoes()
       .then(setClassificacoes)
       .catch((err) => console.error('Erro ao carregar departamentos/seções/categorias:', err));
   }, []);
+
+  useEffect(carregarClassificacoes, [carregarClassificacoes]);
 
   // Opções dos filtros em cascata: Departamento > Seção > Categoria
   const departamentos = useMemo(
@@ -153,17 +150,25 @@ export default function Produtos({ onVoltarParaHome }: ProdutosProps) {
             </div>
           </div>
 
-          {/* BOTÃO DE IMPORTAÇÃO */}
-          <div className="flex gap-2 w-full sm:w-auto">
+          <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => { setAvisoCadastro(''); setCadastroAberto(true); }}
+              className="flex-1 min-h-12 whitespace-nowrap rounded-2xl border border-[#09797a] bg-white px-4 py-3 text-xs font-black text-[#09797a] hover:bg-teal-50 active:scale-95 transition-all sm:flex-none"
+            >
+              Cadastrar produto
+            </button>
             <button
               type="button"
               onClick={() => setModalImportarAberto(true)}
-              className="w-full sm:w-auto justify-center bg-[#09797a] hover:bg-[#075f60] text-white px-4 py-3 sm:py-2.5 rounded-2xl text-xs font-black uppercase shadow-md active:scale-95 transition-all flex items-center gap-2"
+              className="flex-1 min-h-12 whitespace-nowrap justify-center bg-[#09797a] hover:bg-[#075f60] text-white px-4 py-3 sm:py-2.5 rounded-2xl text-xs font-black uppercase shadow-md active:scale-95 transition-all flex items-center gap-2 sm:flex-none"
             >
               📥 Importar em Massa
             </button>
           </div>
         </div>
+
+        {avisoCadastro && <p role="status" className="rounded-xl bg-teal-50 p-3 text-sm font-semibold text-teal-950">{avisoCadastro}</p>}
 
         {/* PESQUISA: DESCRIÇÃO (COMPLETA/PARCIAL), CODPROD, EAN OU BIPAGEM PELA CÂMERA */}
         <div className="w-full">
@@ -310,8 +315,20 @@ export default function Produtos({ onVoltarParaHome }: ProdutosProps) {
       {/* MODAL FLUTUANTE DE IMPORTAÇÃO EM MASSA */}
       {modalImportarAberto && (
         <ImportarProdutosModal
-          onSucesso={carregarProdutos}
+          onSucesso={() => { void carregarProdutos(); carregarClassificacoes(); }}
           onFechar={() => setModalImportarAberto(false)}
+        />
+      )}
+      {cadastroAberto && (
+        <CadastroProduto
+          classificacoes={classificacoes}
+          onCancelar={() => setCadastroAberto(false)}
+          onSucesso={(codigo) => {
+            setCadastroAberto(false);
+            setAvisoCadastro(`Produto ${codigo} salvo no catálogo compartilhado.`);
+            void carregarProdutos();
+            carregarClassificacoes();
+          }}
         />
       )}
     </div>
