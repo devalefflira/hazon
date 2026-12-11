@@ -10,6 +10,7 @@ import {
   lerQuantidade, mensagemErro, mesmoRegistro, numeroColeta, resumirItens, valorEstoque
 } from '../utils/contagemInventario';
 import { descreverEscopo, validarProdutoNoEscopo } from '../utils/escopoInventario';
+import CadastroRapidoProduto from './CadastroRapidoProduto';
 
 interface Props {
   coleta: InventarioAtivo;
@@ -48,6 +49,7 @@ export default function CapturaItem({
     }
   });
   const [produto, setProduto] = useState<ProdutoBusca | null>(null);
+  const [codigoCadastro, setCodigoCadastro] = useState<string | null>(null);
   const [editando, setEditando] = useState<ItemInventariado | null>(null);
   const [localFixo, setLocalFixo] = useState(true);
   const [localId, setLocalId] = useState(localPadrao);
@@ -62,6 +64,7 @@ export default function CapturaItem({
   const [aviso, setAviso] = useState('');
   const topo = useRef<HTMLElement>(null);
   const formulario = useRef<HTMLFormElement>(null);
+  const campoQuantidade = useRef<HTMLInputElement>(null);
   const alterados = useMemo(() => {
     const originais = new Map(itensIniciais.map(item => [item.id, item]));
     return itens.filter(item => originais.get(item.id) !== item);
@@ -333,6 +336,7 @@ export default function CapturaItem({
                 {!produto ? (
                   <SeletorProdutoScanner
                     onSelecionarProduto={selecionarProduto}
+                    onCadastroRapido={setCodigoCadastro}
                     tituloCard="Buscar ou bipar produto"
                     placeholder="Descrição, código ou EAN"
                     exibirDescricaoCompleta
@@ -353,7 +357,7 @@ export default function CapturaItem({
                     </label>
                     <div className={`grid gap-3 ${forma === 'Unidade' ? '' : 'grid-cols-2'}`}>
                       <label className="block text-sm font-semibold">Quantidade
-                        <input inputMode="decimal" disabled={!!duplicado} value={quantidade} onChange={evento => setQuantidade(evento.target.value)}
+                        <input ref={campoQuantidade} inputMode="decimal" disabled={!!duplicado} value={quantidade} onChange={evento => setQuantidade(evento.target.value)}
                           className={campo} required />
                       </label>
                       {forma !== 'Unidade' && (
@@ -440,6 +444,21 @@ export default function CapturaItem({
           ))}
         </section>
       </div>
+      {codigoCadastro !== null && (
+        <CadastroRapidoProduto
+          inventarioId={coleta.id}
+          codigoInicial={codigoCadastro}
+          onCancelar={() => setCodigoCadastro(null)}
+          onSalvar={(novoProduto) => {
+            setCodigoCadastro(null);
+            selecionarProduto(novoProduto);
+            requestAnimationFrame(() => {
+              campoQuantidade.current?.focus();
+              campoQuantidade.current?.select();
+            });
+          }}
+        />
+      )}
     </main>
   );
 }

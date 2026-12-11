@@ -16,3 +16,9 @@ export function calcularVendaPorMargem(custo: number | null, margem: number | nu
   const venda = Number((custo / (1 - margem / 100)).toFixed(2));
   return Number.isFinite(venda) && venda > 0 ? venda : null;
 }
+
+export function calcularCustoPorMargem(venda: number | null, margem: number | null): number | null {
+  if (venda === null || venda <= 0 || margem === null || margem > 100) return null;
+  const custo = venda * (1 - margem / 100);
+  return Number.isFinite(custo) ? Math.round((custo + custo * Number.EPSILON) * 100) / 100 : null;
+}

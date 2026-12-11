@@ -28,6 +28,7 @@ interface Props {
   /** Foca o campo ao montar, para bipar sem toque extra. */
   autoFocus?: boolean;
   exibirDescricaoCompleta?: boolean;
+  onCadastroRapido?: (codigoInicial: string) => void;
 }
 
 // O PostgREST usa vírgulas e parênteses como separadores dentro de .or().
@@ -42,7 +43,8 @@ export const SeletorProdutoScanner: React.FC<Props> = ({
   onTermoChange,
   selecionarAoEnter = false,
   autoFocus = false,
-  exibirDescricaoCompleta = false
+  exibirDescricaoCompleta = false,
+  onCadastroRapido
 }) => {
   const [termoBusca, setTermoBusca] = useState('');
   const [sugestoes, setSugestoes] = useState<ProdutoBusca[]>([]);
@@ -51,9 +53,13 @@ export const SeletorProdutoScanner: React.FC<Props> = ({
   const [dropdownAberto, setDropdownAberto] = useState(false);
   const [produtoAtual, setProdutoAtual] = useState<ProdutoBusca | null>(null);
   const [codigoConsultado, setCodigoConsultado] = useState('');
+  const [codigoLido, setCodigoLido] = useState('');
+  const [termoSemResultado, setTermoSemResultado] = useState('');
   const [scannerAberto, setScannerAberto] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const leituraAtual = useRef<AbortController | null>(null);
+  useEffect(() => () => leituraAtual.current?.abort(), []);
   const { mostrarAviso } = useToast();
 
   // Carregar dados se já vier um ID selecionado previamente
@@ -117,6 +123,7 @@ export const SeletorProdutoScanner: React.FC<Props> = ({
         if (error) throw error;
 
         setSugestoes(data || []);
+        setTermoSemResultado(data?.length ? '' : termo);
         setDropdownAberto(true);
       } catch (err) {
         if (!controle.signal.aborted) {
@@ -137,6 +144,7 @@ export const SeletorProdutoScanner: React.FC<Props> = ({
   }, [codigoConsultado, termoBusca, produtoAtual]);
 
   const handleEscolher = (p: ProdutoBusca) => {
+    leituraAtual.current?.abort();
     setCodigoConsultado('');
     setProdutoAtual(p);
     setTermoBusca(`${p.codprod} - ${p.descricao}`);
@@ -145,6 +153,9 @@ export const SeletorProdutoScanner: React.FC<Props> = ({
   };
 
   const handleLimpar = () => {
+    leituraAtual.current?.abort();
+    setCodigoLido('');
+    setTermoSemResultado('');
     setCodigoConsultado('');
     setProdutoAtual(null);
     setTermoBusca('');
@@ -154,10 +165,16 @@ export const SeletorProdutoScanner: React.FC<Props> = ({
   };
 
   // Quando a câmera bipar um código de barras com sucesso
-  const handleBarcodeDetectado = async (barcode: string) => {
+  const handleBarcodeDetectado = async (barcode: string, veioDaCamera = true) => {
     setScannerAberto(false);
     const code = barcode.trim();
     if (!code) return;
+    leituraAtual.current?.abort();
+    const leitura = new AbortController();
+    leituraAtual.current = leitura;
+    setTermoSemResultado('');
+    setErroBuscaTexto('');
+    setDropdownAberto(false);
 
     try {
       // 1. Tenta correspondência exata com codbarra ou codprod
@@ -165,7 +182,9 @@ export const SeletorProdutoScanner: React.FC<Props> = ({
         .from('produtos')
         .select('*')
         .or(`codbarra.eq.${valorFiltro(code)},codprod.eq.${valorFiltro(code)}`)
-        .limit(10);
+        .limit(10)
+        .abortSignal(leitura.signal);
+      if (leitura.signal.aborted) return;
       if (error) throw error;
 
       if (exatos?.length === 1) {
@@ -177,24 +196,30 @@ export const SeletorProdutoScanner: React.FC<Props> = ({
       let correspondencias = exatos ?? [];
       if (!correspondencias.length) {
         const parcial = textoParcial(code);
+        const campos = veioDaCamera ? ['codbarra', 'codprod'] : ['codbarra', 'codprod', 'descricao'];
         const { data, error: erroBusca } = await supabase
           .from('produtos')
           .select('*')
-          .or(`codbarra.ilike.${parcial},codprod.ilike.${parcial}`)
-          .limit(10);
+          .or(campos.map(campo => `${campo}.ilike.${parcial}`).join(','))
+          .limit(10)
+          .abortSignal(leitura.signal);
+        if (leitura.signal.aborted) return;
         if (erroBusca) throw erroBusca;
         correspondencias = data ?? [];
       }
       setErroBuscaTexto('');
       setCodigoConsultado(code);
+      setCodigoLido(veioDaCamera ? code : '');
       setTermoBusca(code);
       onTermoChange?.(code);
       setSugestoes(correspondencias);
+      setTermoSemResultado(correspondencias.length ? '' : code);
       setDropdownAberto(true);
-      if (correspondencias.length === 0) {
+      if (correspondencias.length === 0 && !onCadastroRapido) {
         mostrarAviso(`Produto com código de barras "${code}" não foi localizado no cadastro.`, 'aviso');
       }
     } catch (err) {
+      if (leitura.signal.aborted) return;
       console.error('Erro na leitura de código de barras:', err);
       mostrarAviso('Não foi possível consultar esse código. Tente novamente.', 'aviso');
     }
@@ -212,6 +237,9 @@ export const SeletorProdutoScanner: React.FC<Props> = ({
             type="text"
             value={termoBusca}
             onChange={(e) => {
+              leituraAtual.current?.abort();
+              setCodigoLido('');
+              setTermoSemResultado('');
               setCodigoConsultado('');
               setSugestoes([]);
               setDropdownAberto(false);
@@ -219,7 +247,7 @@ export const SeletorProdutoScanner: React.FC<Props> = ({
               onTermoChange?.(e.target.value);
             }}
             onFocus={() => {
-              if (sugestoes.length > 0) setDropdownAberto(true);
+              if (sugestoes.length > 0 || termoSemResultado) setDropdownAberto(true);
             }}
             aria-label="Buscar produto"
             placeholder={placeholder}
@@ -227,7 +255,7 @@ export const SeletorProdutoScanner: React.FC<Props> = ({
             onKeyDown={(e) => {
               if (selecionarAoEnter && e.key === 'Enter') {
                 e.preventDefault();
-                handleBarcodeDetectado(termoBusca);
+                void handleBarcodeDetectado(termoBusca, false);
               }
             }}
             className={`w-full pl-3 pr-8 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-[#09797a]/30 focus:border-[#09797a] transition-all ${exibirDescricaoCompleta ? 'min-h-12 text-base' : 'text-xs sm:text-sm'}`}
@@ -282,7 +310,17 @@ export const SeletorProdutoScanner: React.FC<Props> = ({
 
         {exibirDescricaoCompleta && dropdownAberto && !buscando && sugestoes.length === 0 && termoBusca.trim() && (
           <div role="status" className="absolute inset-x-0 top-full mt-1.5 z-50 rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-700 shadow-lg">
-            {erroBuscaTexto || 'Nenhum produto encontrado.'}
+            <p>{erroBuscaTexto || 'Nenhum produto encontrado.'}</p>
+            {!erroBuscaTexto && termoSemResultado === termoBusca.trim() && onCadastroRapido && (
+              <button type="button" onClick={() => {
+                const termo = termoBusca.trim();
+                const eanDigitado = /^(?:\d{8}|\d{12,14})$/.test(termo) ? termo : '';
+                setDropdownAberto(false);
+                onCadastroRapido(codigoLido || eanDigitado);
+              }} className="mt-2 min-h-12 w-full rounded-xl bg-[#09797a] px-3 font-bold text-white hover:bg-[#075f60] active:scale-95 transition-all">
+                Cadastro rápido
+              </button>
+            )}
           </div>
         )}
 

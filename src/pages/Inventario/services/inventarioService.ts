@@ -1,3 +1,4 @@
+import type { ProdutoBusca } from '../../../components/SeletorProdutoScanner';
 import { supabase } from '../../../lib/supabaseClient';
 import type {
   AlteracaoItem, EscopoInventario, InventarioAtivo, InventarioHistorico, ItemInventariado, LocalCaptura, TipoColeta
@@ -53,6 +54,14 @@ export const inventarioService = {
     const { data, error } = await consulta.select(CAMPOS_COLETA).single();
     if (error) throw error;
     return data as unknown as InventarioAtivo;
+  },
+
+  async cadastrarProdutoRapido(inventarioId: string, codigo: string, descricao: string, venda: number, margem: number): Promise<ProdutoBusca> {
+    const { data, error } = await supabase.rpc('inventario_cadastrar_produto', {
+      p_inventario: inventarioId, p_codbarra: codigo, p_descricao: descricao, p_pvenda: venda, p_margem: margem
+    });
+    if (error) throw error;
+    return data as ProdutoBusca;
   },
 
   async listarLocaisCaptura(): Promise<LocalCaptura[]> {
