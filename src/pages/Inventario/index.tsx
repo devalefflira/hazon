@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, ClipboardList, FileDown, Layers, MapPin, Plus, Trash2 } from 'lucide-react';
+import { SegmentedTabs } from '../../components/ui/SegmentedTabs';
 import { useSessao } from '../../lib/sessao/useSessao';
 import CapturaItem from './components/CapturaItem';
+import RelatoriosInventario from './components/RelatoriosInventario';
 import SelecionarEscopo from './components/SelecionarEscopo';
 import { inventarioService } from './services/inventarioService';
 import type {
@@ -15,7 +17,8 @@ interface InventarioProps {
   usuarioLogado: { id: string } | null;
 }
 
-type Etapa = 'historico' | 'local' | 'tipo' | 'escopo' | 'coleta';
+type Aba = 'historico' | 'relatorios';
+type Etapa = Aba | 'local' | 'tipo' | 'escopo' | 'coleta';
 
 const botao = 'min-h-12 rounded-xl px-4 text-sm font-bold active:scale-95 transition-all disabled:opacity-50';
 const primario = `${botao} bg-[#09797a] text-white hover:bg-[#075f60]`;
@@ -129,7 +132,7 @@ export default function Inventario({ onVoltarParaHome, usuarioLogado }: Inventar
     setErro('');
     if (etapa === 'escopo') setEtapa('tipo');
     else if (etapa === 'tipo') setEtapa('local');
-    else if (etapa === 'local') setEtapa('historico');
+    else if (etapa === 'local' || etapa === 'relatorios') setEtapa('historico');
     else onVoltarParaHome();
   }
 
@@ -181,6 +184,7 @@ export default function Inventario({ onVoltarParaHome, usuarioLogado }: Inventar
     );
   }
 
+  const abaAtiva = etapa === 'historico' || etapa === 'relatorios' ? etapa : null;
   const visiveis = historico.filter(inv =>
     (inv.usuarios?.nome ?? '').toLocaleLowerCase('pt-BR').includes(filtroOperador.trim().toLocaleLowerCase('pt-BR'))
     && (!filtroLocal || inv.local_padrao_id === filtroLocal || inv.inventario_itens.some(item => item.local_captura_id === filtroLocal))
@@ -189,20 +193,29 @@ export default function Inventario({ onVoltarParaHome, usuarioLogado }: Inventar
 
   return (
     <div className="min-h-dvh bg-slate-100 px-3 py-4 text-slate-900 sm:px-6 sm:py-6">
-      <div className={`mx-auto ${etapa === 'historico' ? 'max-w-6xl' : 'max-w-xl'} space-y-4 rounded-3xl bg-white p-4 shadow-sm sm:p-6`}>
+      <div className={`mx-auto ${abaAtiva ? 'max-w-6xl' : 'max-w-xl'} space-y-4 rounded-3xl bg-white p-4 shadow-sm sm:p-6`}>
         <header className="flex items-center gap-3 border-b border-slate-200 pb-4">
           <button type="button" aria-label="Voltar" onClick={voltar} disabled={carregando || !!excluindo} className={neutro}>
             <ArrowLeft size={20} />
           </button>
           <div>
             <h1 className="text-lg font-black text-[#09797a] sm:text-2xl">Inventário</h1>
-            {etapa !== 'historico' && <p className="text-sm text-slate-700">Configurar coleta</p>}
+            {!abaAtiva && <p className="text-sm text-slate-700">Configurar coleta</p>}
           </div>
         </header>
+        {abaAtiva && (
+          <SegmentedTabs<Aba>
+            opcoes={[{ id: 'historico', label: 'Coletas' }, { id: 'relatorios', label: 'Relatórios' }]}
+            valor={abaAtiva}
+            onChange={aba => { if (!excluindo && !exportando) setEtapa(aba); }}
+          />
+        )}
         {erro && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-800">{erro}</p>}
         {aviso && <p role="status" className="rounded-xl bg-teal-50 p-3 text-sm font-semibold text-teal-900">{aviso}</p>}
         {carregando ? (
           <p role="status" className="p-4 text-sm font-semibold">Carregando inventário…</p>
+        ) : etapa === 'relatorios' && empresaAtiva ? (
+          <RelatoriosInventario key={empresaAtiva.id} empresa={empresaAtiva.nome_fantasia} locais={locais} historico={historico} />
         ) : etapa === 'historico' ? (
           <>
             <button type="button" onClick={iniciarColeta} disabled={!!excluindo} className={`${primario} flex w-full items-center justify-center gap-2 sm:w-auto`}>

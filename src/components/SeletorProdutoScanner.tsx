@@ -29,6 +29,10 @@ interface Props {
   autoFocus?: boolean;
   exibirDescricaoCompleta?: boolean;
   onCadastroRapido?: (codigoInicial: string) => void;
+  selecaoMultipla?: {
+    ids: ReadonlySet<string>;
+    onAlterar: (produto: ProdutoBusca, marcado: boolean) => void;
+  };
 }
 
 // O PostgREST usa vírgulas e parênteses como separadores dentro de .or().
@@ -44,7 +48,8 @@ export const SeletorProdutoScanner: React.FC<Props> = ({
   selecionarAoEnter = false,
   autoFocus = false,
   exibirDescricaoCompleta = false,
-  onCadastroRapido
+  onCadastroRapido,
+  selecaoMultipla
 }) => {
   const [termoBusca, setTermoBusca] = useState('');
   const [sugestoes, setSugestoes] = useState<ProdutoBusca[]>([]);
@@ -146,8 +151,8 @@ export const SeletorProdutoScanner: React.FC<Props> = ({
   const handleEscolher = (p: ProdutoBusca) => {
     leituraAtual.current?.abort();
     setCodigoConsultado('');
-    setProdutoAtual(p);
-    setTermoBusca(`${p.codprod} - ${p.descricao}`);
+    setProdutoAtual(selecaoMultipla ? null : p);
+    setTermoBusca(selecaoMultipla ? '' : `${p.codprod} - ${p.descricao}`);
     setDropdownAberto(false);
     onSelecionarProduto(p);
   };
@@ -286,13 +291,9 @@ export const SeletorProdutoScanner: React.FC<Props> = ({
         {/* Dropdown de Resultados da Pesquisa */}
         {dropdownAberto && sugestoes.length > 0 && (
           <div className={`absolute left-0 top-full mt-1.5 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 max-h-72 overflow-y-auto divide-y divide-slate-100 ${exibirDescricaoCompleta ? 'right-0' : 'right-13'}`}>
-            {sugestoes.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => handleEscolher(p)}
-                className="w-full text-left px-3.5 py-2.5 hover:bg-teal-50/50 transition-colors flex items-center justify-between gap-2 cursor-pointer"
-              >
+            {sugestoes.map(p => {
+              const linha = 'w-full text-left px-3.5 py-2.5 hover:bg-teal-50/50 transition-colors flex items-center justify-between gap-2 cursor-pointer';
+              const descricao = (
                 <div className={exibirDescricaoCompleta ? 'min-w-0' : 'truncate'}>
                   <div className={`font-bold text-slate-800 ${exibirDescricaoCompleta ? 'text-sm break-words whitespace-normal' : 'text-xs truncate'}`}>
                     {p.descricao}
@@ -302,9 +303,22 @@ export const SeletorProdutoScanner: React.FC<Props> = ({
                     {p.codbarra && <span>EAN: {p.codbarra}</span>}
                   </div>
                 </div>
-                <Check className="w-4 h-4 text-emerald-600 flex-shrink-0 opacity-0 group-hover:opacity-100" />
-              </button>
-            ))}
+              );
+              return selecaoMultipla ? (
+                <label key={p.id} className={`${linha} min-h-12`}>
+                  {descricao}
+                  <input type="checkbox" checked={selecaoMultipla.ids.has(p.id)}
+                    aria-label={`${p.descricao} · ${p.codprod}`}
+                    onChange={e => selecaoMultipla.onAlterar(p, e.target.checked)}
+                    className="h-5 w-5 shrink-0 accent-[#09797a]" />
+                </label>
+              ) : (
+                <button key={p.id} type="button" onClick={() => handleEscolher(p)} className={linha}>
+                  {descricao}
+                  <Check className="w-4 h-4 text-emerald-600 flex-shrink-0 opacity-0 group-hover:opacity-100" />
+                </button>
+              );
+            })}
           </div>
         )}
 

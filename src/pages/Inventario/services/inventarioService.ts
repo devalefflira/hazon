@@ -5,6 +5,16 @@ import type {
 } from '../types/inventario';
 import { normalizarChaveEscopo } from '../utils/escopoInventario';
 
+import { tipoDaColeta } from '../utils/relatorioInventario';
+import type { FiltrosRelatorioInventario, ItemRelatorioInventario } from '../utils/relatorioInventario';
+
+const CAMPOS_ITENS = `
+  id, produto_id, local_captura_id, quantidade_contabilizada,
+  forma_contagem, quantidade_informada, fator_conversao, custo_unitario_contagem, lote, data_validade,
+  produtos!inventario_itens_produto_id_fkey(id, codprod, codbarra, descricao, unidade, custoreal, departamento, secao, categoria),
+  locais_captura!inventario_itens_local_captura_id_fkey(id, nome)
+`;
+
 const CAMPOS_COLETA = `
   id, codigo_customizado, status, data_registro, hora_registro, usuario_id,
   departamento, secao, categoria, tipo_coleta, local_padrao_id, versao_contagem,
@@ -76,12 +86,7 @@ export const inventarioService = {
     for (let inicio = 0; ; inicio += tamanho) {
       const { data, error } = await supabase
         .from('inventario_itens')
-        .select(`
-          id, produto_id, local_captura_id, quantidade_contabilizada,
-          forma_contagem, quantidade_informada, fator_conversao, custo_unitario_contagem, lote, data_validade,
-          produtos!inventario_itens_produto_id_fkey(id, codprod, codbarra, descricao, unidade, custoreal, departamento, secao, categoria),
-          locais_captura!inventario_itens_local_captura_id_fkey(id, nome)
-        `)
+        .select(CAMPOS_ITENS)
         .eq('inventario_id', inventarioId)
         .order('id')
         .range(inicio, inicio + tamanho - 1);
@@ -90,6 +95,53 @@ export const inventarioService = {
       itens.push(...linhas);
       if (linhas.length < tamanho) return itens;
     }
+  },
+
+  async consultarRelatorio(
+    filtros: FiltrosRelatorioInventario, locais: string[], sinal: AbortSignal, produtoIds?: string[]
+  ): Promise<ItemRelatorioInventario[]> {
+    if (!locais.length || produtoIds?.length === 0) return [];
+    const itens: ItemRelatorioInventario[] = [];
+    const tamanho = 500;
+    // Limita o tamanho do filtro na URL do PostgREST sem limitar quantos produtos podem ser escolhidos.
+    const lotes: (string[] | undefined)[] = [];
+    if (produtoIds) {
+      const ids = [...new Set(produtoIds)];
+      for (let inicio = 0; inicio < ids.length; inicio += 40) lotes.push(ids.slice(inicio, inicio + 40));
+    } else {
+      lotes.push(undefined);
+    }
+
+    for (const lote of lotes) {
+      let cursor: string | undefined;
+
+      do {
+        let consulta = supabase.from('inventario_itens')
+          .select(`${CAMPOS_ITENS}, inventarios!inventario_itens_inventario_id_fkey!inner(
+            id, codigo_customizado, data_registro, tipo_coleta, departamento, secao
+          )`)
+          .eq('inventarios.status', 'Finalizado')
+          .gte('inventarios.data_registro', filtros.inicio)
+          .lte('inventarios.data_registro', filtros.fim)
+          .in('local_captura_id', locais)
+          .order('id')
+          .limit(tamanho)
+          .abortSignal(sinal);
+
+        if (filtros.formato === 'inventario' && filtros.inventarioId) consulta = consulta.eq('inventario_id', filtros.inventarioId);
+        if (lote) consulta = consulta.in('produto_id', lote);
+        if (cursor) consulta = consulta.gt('id', cursor);
+
+        const { data, error } = await consulta;
+        if (error) throw error;
+        const pagina = (data ?? []) as unknown as ItemRelatorioInventario[];
+        for (const item of pagina) {
+          if (filtros.escopo === 'todos' || tipoDaColeta(item.inventarios) === filtros.escopo) itens.push(item);
+        }
+        cursor = pagina.length === tamanho ? pagina.at(-1)?.id : undefined;
+      } while (cursor);
+    }
+    return itens;
   },
 
   async gravarContagem(
