@@ -48,6 +48,8 @@ const Receitas = lazy(() => import('./pages/Receitas'));
 const AuditoriaPrecificacao = lazy(() => import('./pages/AuditoriaPrecificacao'));
 const Encartes = lazy(() => import('./pages/Encartes'));
 const Solicitacoes = lazy(() => import('./pages/Solicitacoes'));
+const ControleRecebimentos = lazy(() => import('./pages/ControleRecebimentos'));
+const NovoAgendamentoDoca = lazy(() => import('./pages/ControleRecebimentos/components/NovoAgendamento'));
 const Recebimentos = lazy(() => import('./pages/Recebimentos'));
 const Mensagens = lazy(() => import('./pages/Mensagens'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -183,7 +185,16 @@ function RotasHazon() {
         }
       />
 
+      <Route
+        path="/controle-recebimentos/novo"
+        element={<RotaProtegida>{() => <NovoAgendamentoDoca />}</RotaProtegida>}
+      />
+
       <Route element={<ShellAutenticado />}>
+      <Route
+        path="/controle-recebimentos"
+        element={<RotaProtegida>{() => <ControleRecebimentos onVoltar={voltarParaHome} />}</RotaProtegida>}
+      />
       <Route
         path="/dashboard"
         element={<RotaProtegida>{() => <Dashboard onVoltarParaHome={voltarParaHome} />}</RotaProtegida>}

@@ -10,6 +10,7 @@ export const LISTA_MODULOS_SISTEMA = [
   'Vendedores',
   'Produtos',
   'Inventario',
+  'ControleRecebimentos',
   'Nota de Falta',
   'Dashboard',
   'Relatorios',

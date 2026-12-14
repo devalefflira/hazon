@@ -240,6 +240,9 @@ export default function Home(props: HomeProps) {
       modulos: [
         { id: 'almoxarifado', nome: 'ALMOXARIFADO', descricao: 'Controle de insumos, bobinas e escritório', tela: 'almoxarifado', callbackProp: 'onNavegarParaAlmoxarifado' },
         { id: 'ruptura-gondola', nome: 'RUPTURA DE GÔNDOLA', descricao: 'Auditoria de presença e falta no salão', tela: 'ruptura-gondola', callbackProp: 'onNavegarParaRupturaGondola' },
+        ...(props.permissoesDoUsuario?.includes('ControleRecebimentos')
+          ? [{ id: 'controle-recebimentos', nome: 'CONTROLE DE RECEBIMENTOS', descricao: 'Agendamento e fila da doca', tela: 'controle-recebimentos' }]
+          : []),
         { id: 'recebimentos', nome: 'RECEBIMENTOS', descricao: 'Ciclo operacional e esteira de mercadorias', tela: 'recebimentos', callbackProp: 'onNavegarParaRecebimentos' },
         { id: 'produtos', nome: 'PRODUTOS', descricao: 'Catálogo de códigos e custos', tela: 'produtos', callbackProp: 'onNavegarParaProdutos' },
         { id: 'inventario', nome: 'INVENTÁRIO', descricao: 'Auditoria e contagem de itens', tela: 'inventario', callbackProp: 'onNavegarParaInventario' },

@@ -46,6 +46,7 @@ export const MODULOS: ModuloNavegacao[] = [
   modulo('vendedores', 'Vendedores', 'Representantes e atendimento', 'comercial'),
   modulo('almoxarifado', 'Almoxarifado', 'Controle de insumos, bobinas e escritório', 'estoque'),
   modulo('ruptura-gondola', 'Ruptura de Gôndola', 'Auditoria de presença e falta no salão', 'estoque'),
+  modulo('controle-recebimentos', 'Controle de Recebimentos', 'Agendamento e fila da doca', 'estoque'),
   modulo('recebimentos', 'Recebimentos', 'Ciclo operacional e esteira de mercadorias', 'estoque'),
   modulo('conf-cega', 'Conferência Cega', 'Conferência de descargas e NF-e', 'estoque'),
   modulo('produtos', 'Produtos', 'Catálogo de códigos e custos', 'estoque'),

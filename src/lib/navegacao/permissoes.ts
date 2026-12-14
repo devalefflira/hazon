@@ -23,6 +23,8 @@ export const CHAVE_PERMISSAO_POR_ROTA: Record<string, string | null> = {
   '/ofertas': 'Ofertas',
   '/clientes': 'Clientes',
   '/vendedores': 'Vendedores',
+  '/controle-recebimentos': 'ControleRecebimentos',
+  '/controle-recebimentos/novo': 'ControleRecebimentos',
   '/inventario': 'Inventario',
   '/nota-falta': 'Nota de Falta',
   '/avarias': 'Avarias',
