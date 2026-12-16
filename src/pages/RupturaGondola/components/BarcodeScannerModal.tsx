@@ -36,6 +36,8 @@ export function BarcodeScannerModal({ onScanSuccess, onFechar, somenteQr = false
   useEffect(() => { callbacks.current = { onScanSuccess, onFechar }; }, [onScanSuccess, onFechar]);
 
   useEffect(() => {
+    const visor = document.getElementById(scannerId);
+    if (!visor) return;
     const formatos = somenteQr ? [Html5QrcodeSupportedFormats.QR_CODE] : leituraRestrita ? [
       Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.EAN_8,
       Html5QrcodeSupportedFormats.UPC_A, Html5QrcodeSupportedFormats.UPC_E,
@@ -56,11 +58,18 @@ export function BarcodeScannerModal({ onScanSuccess, onFechar, somenteQr = false
     const parar = async () => {
       if (!iniciou) return;
       iniciou = false;
-      try { await leitor.stop(); leitor.clear(); }
+      if (!leitor.isScanning) {
+        // A permissão pode chegar após fechar o modal, antes de a biblioteca criar o canvas.
+        const video = visor.querySelector('video');
+        const stream = video?.srcObject as MediaStream | null | undefined;
+        stream?.getTracks().forEach(trilha => trilha.stop());
+        return;
+      }
+      try { await leitor.stop(); }
       catch (falha) { console.warn('Erro ao finalizar câmera:', falha); }
     };
 
-    async function iniciar() {
+    const iniciar = async () => {
       // Aguarda a montagem do leitor antes de pedir acesso à câmera.
       await Promise.resolve();
       if (encerrado) return;
@@ -98,9 +107,7 @@ export function BarcodeScannerModal({ onScanSuccess, onFechar, somenteQr = false
       iniciou = true;
       if (encerrado) { void parar(); return; }
       if (!leituraRestrita) return;
-      leitor.pause(false);
-      const visor = document.getElementById(scannerId);
-      const video = visor?.querySelector('video');
+      const video = visor.querySelector('video');
       const iniciarFoco = () => {
         const trilha = (video?.srcObject as MediaStream | null)?.getVideoTracks()[0];
         const capacidades = trilha?.getCapabilities?.() as (MediaTrackCapabilities & { focusMode?: string[] }) | undefined;
@@ -110,14 +117,13 @@ export function BarcodeScannerModal({ onScanSuccess, onFechar, somenteQr = false
         }
         foco = window.setTimeout(() => {
           if (encerrado) return;
-          leitor.resume();
           pronto = true;
           setFocando(false);
         }, 750);
       };
-      if (video && video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
-        video.addEventListener('playing', iniciarFoco, { once: true, signal: cicloCamera.signal });
-      } else iniciarFoco();
+      // start() resolve assim que o vídeo é configurado. O recorte só existe após o evento playing.
+      if (leitor.isScanning) iniciarFoco();
+      else video?.addEventListener('playing', iniciarFoco, { once: true, signal: cicloCamera.signal });
 
       // O canvas do html5-qrcode contém exatamente os pixels enviados ao decodificador.
       const amostra = document.createElement('canvas');
@@ -127,14 +133,14 @@ export function BarcodeScannerModal({ onScanSuccess, onFechar, somenteQr = false
       let anterior: Luz = 'normal';
       let consecutivas = 0;
       medicao = window.setInterval(() => {
-        const recorte = visor?.querySelector('canvas');
+        const recorte = visor.querySelector('canvas');
         if (!pronto || !contexto || !recorte) return;
         const atual = medirLuz(contexto, recorte);
         consecutivas = atual === anterior ? consecutivas + 1 : 1;
         anterior = atual;
         if (consecutivas >= 3) setLuz(atual);
       }, 220);
-    }
+    };
 
     void iniciar().catch(falha => {
       void parar();
@@ -181,7 +187,7 @@ export function BarcodeScannerModal({ onScanSuccess, onFechar, somenteQr = false
 
         {/* Div de renderização do vídeo da câmara */}
         <div className={`relative w-full overflow-hidden rounded-2xl border border-slate-700 bg-black ${leituraRestrita ? 'shrink-0' : 'aspect-4/3 flex items-center justify-center'}`}>
-          <div id={scannerId} className={leituraRestrita ? 'relative min-h-24 w-full [&>div:last-child]:!hidden' : 'w-full h-full'}></div>
+          <div id={scannerId} className={leituraRestrita ? 'relative min-h-24 w-full' : 'w-full h-full'}></div>
           
           {/* Mira visual guia */}
           {!leituraRestrita && <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
