@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, MapPin, Pause, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Calculator, MapPin, Pause, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import { SeletorProdutoScanner } from '../../../components/SeletorProdutoScanner';
 import type { ProdutoBusca } from '../../../components/SeletorProdutoScanner';
 import { PageHeader } from '../../../components/ui/PageHeader';
@@ -13,6 +13,7 @@ import {
 } from '../utils/contagemInventario';
 import { descreverEscopo, validarProdutoNoEscopo } from '../utils/escopoInventario';
 import CadastroRapidoProduto from './CadastroRapidoProduto';
+import CalculadoraContagem from './CalculadoraContagem';
 
 interface Props {
   coleta: InventarioAtivo;
@@ -32,6 +33,7 @@ const neutro = `${botao} border border-slate-300 bg-white text-slate-800 hover:b
 const perigo = `${botao} border border-red-200 bg-white text-red-700 hover:bg-red-50`;
 const campo = 'block w-full min-h-12 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-base text-slate-900 focus:outline-2 focus:outline-[#09797a]';
 const painel = 'min-w-0 rounded-2xl border border-slate-200 bg-white p-4';
+const quantidadeSemAgrupamento = new Intl.NumberFormat('pt-BR', { useGrouping: false, maximumSignificantDigits: 15 });
 
 type Leitura = { codigo: string } & (
   { estado: 'consultando' | 'erro' } | { estado: 'resultado'; produtos: ProdutoBusca[] }
@@ -79,6 +81,7 @@ export default function CapturaItem({
   const [localId, setLocalId] = useState(localPadrao);
   const [forma, setForma] = useState<FormaContagem>('Unidade');
   const [quantidade, setQuantidade] = useState('1');
+  const [calculadoraAberta, setCalculadoraAberta] = useState(false);
   const [fator, setFator] = useState('');
   const [lote, setLote] = useState('');
   const [validade, setValidade] = useState('');
@@ -92,6 +95,7 @@ export default function CapturaItem({
   const dialogo = useRef<HTMLDialogElement>(null);
   const consultaCamera = useRef<AbortController | null>(null);
   const campoQuantidade = useRef<HTMLInputElement>(null);
+  const quantidadeId = useId();
   const alterados = useMemo(() => {
     const originais = new Map(itensIniciais.map(item => [item.id, item]));
     return itens.filter(item => originais.get(item.id) !== item);
@@ -156,6 +160,7 @@ export default function CapturaItem({
   function limparFormulario() {
     setProduto(null);
     setEditando(null);
+    setCalculadoraAberta(false);
     setLocalId(localPadrao);
     setForma('Unidade');
     setQuantidade('1');
@@ -522,10 +527,18 @@ export default function CapturaItem({
                     </select>
                   </label>
                   <div className={`grid gap-3 ${forma === 'Unidade' ? '' : 'grid-cols-2'}`}>
-                    <label className="block text-sm font-semibold">Quantidade
-                      <input ref={campoQuantidade} inputMode="decimal" disabled={!!duplicado} value={quantidade} onChange={evento => setQuantidade(evento.target.value)}
-                        className={campo} required />
-                    </label>
+                    <div className="min-w-0">
+                      <label htmlFor={quantidadeId} className="block text-sm font-semibold">Quantidade</label>
+                      <div className="relative">
+                        <input id={quantidadeId} ref={campoQuantidade} inputMode="decimal" disabled={!!duplicado} value={quantidade} onChange={evento => setQuantidade(evento.target.value)}
+                          className={`${campo} pr-14`} required />
+                        <button type="button" aria-label="Abrir calculadora de contagem" title="Calculadora de contagem"
+                          disabled={!!duplicado} onClick={() => setCalculadoraAberta(true)}
+                          className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-xl text-[#09797a] hover:bg-teal-100 active:scale-95 disabled:opacity-50">
+                          <Calculator size={20} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
                     {forma !== 'Unidade' && (
                       <label className="block text-sm font-semibold">Fator de conversão
                         <input inputMode="decimal" disabled={!!duplicado} value={fator} onChange={evento => setFator(evento.target.value)}
@@ -585,6 +598,16 @@ export default function CapturaItem({
             )}
           </div>
         </dialog>
+      )}
+      {modalAberto && produto && calculadoraAberta && (
+        <CalculadoraContagem descricao={produto.descricao} unidade={produto.unidade || 'UN'}
+          onCancelar={() => setCalculadoraAberta(false)}
+          onConfirmar={total => {
+            setForma('Unidade');
+            setFator('');
+            setQuantidade(quantidadeSemAgrupamento.format(total));
+            setCalculadoraAberta(false);
+          }} />
       )}
       {camera && <BarcodeScannerModal leituraRestrita onScanSuccess={codigo => void consultarCodigo(codigo)} onFechar={() => setCamera(false)} />}
       {codigoCadastro !== null && (
