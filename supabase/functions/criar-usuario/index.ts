@@ -73,7 +73,7 @@ async function salvarUsuario(
     const cadastro = await admin.from("usuarios").select("email").eq("id", usuarioId).maybeSingle();
     if (cadastro.error) return erro("Não foi possível confirmar a gravação. Recarregue a lista antes de tentar novamente.", 500);
 
-    if (criar && cadastro.data) return json({ ok: true });
+    if (criar && cadastro.data) return json({ ok: true, usuario_id: usuarioId });
     const gravacaoRejeitada = /^[A-Z0-9]{5}$/.test(error.code) || error.code === "PGRST202";
     if (!gravacaoRejeitada) {
       return erro("O resultado da gravação ficou indeterminado. Confira o cadastro e a conta no Supabase antes de tentar novamente.", 503);
@@ -92,7 +92,7 @@ async function salvarUsuario(
     const alterado = await admin.auth.admin.updateUserById(usuarioId, { password: dados.senha });
     if (alterado.error) return erro("O cadastro e os acessos foram salvos, mas a senha não foi alterada. Reabra a edição para tentar novamente.");
   }
-  return json({ ok: true });
+  return json({ ok: true, usuario_id: usuarioId });
 }
 
 Deno.serve(async (req: Request): Promise<Response> => {
@@ -135,7 +135,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return json({ ok: true });
     }
 
-    return erro("Ação inválida.");
+    return json({ error: "Ação inválida.", codigo: "ACAO_INVALIDA" }, 400);
   } catch (error) {
     console.error("Falha na gestão de usuários:", error);
     return erro("Falha inesperada ao gerenciar a conta.", 500);

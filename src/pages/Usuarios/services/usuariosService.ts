@@ -37,14 +37,30 @@ export interface SalvarUsuario {
   empresa_padrao_id: string | null;
 }
 
-async function chamarFuncaoUsuarios(body: Record<string, unknown>): Promise<void> {
-  const { data, error } = await supabaseAuth.functions.invoke<{ error?: string }>('criar-usuario', { body });
+interface RespostaUsuarios {
+  error?: string;
+  codigo?: string;
+  usuario_id?: string;
+  usuario?: { id?: string };
+}
+
+function mensagemFuncao(corpo: RespostaUsuarios | null, fallback: string) {
+  const mensagem = typeof corpo?.error === 'string' ? corpo.error : fallback;
+  if (corpo?.codigo === 'ACAO_INVALIDA' || mensagem.trim() === 'Ação inválida.') {
+    return 'A função criar-usuario do Supabase rejeitou esta operação. Atualize a Edge Function e tente novamente.';
+  }
+  return mensagem;
+}
+
+async function chamarFuncaoUsuarios(body: Record<string, unknown>): Promise<RespostaUsuarios | null> {
+  const { data, error } = await supabaseAuth.functions.invoke<RespostaUsuarios>('criar-usuario', { body });
   if (error) {
     const resposta: unknown = 'context' in error ? error.context : null;
     const corpo = resposta instanceof Response ? await resposta.json().catch(() => null) : null;
-    throw new Error(typeof corpo?.error === 'string' ? corpo.error : error.message);
+    throw new Error(mensagemFuncao(corpo, error.message));
   }
-  if (data?.error) throw new Error(data.error);
+  if (data?.error) throw new Error(mensagemFuncao(data, data.error));
+  return data;
 }
 
 export const usuariosService = {
@@ -53,11 +69,12 @@ export const usuariosService = {
     if (error) throw error;
     return data as DadosGestao;
   },
-  async criarUsuario(dados: SalvarUsuario): Promise<void> {
-    await chamarFuncaoUsuarios({ acao: 'criar', ...dados });
+  async criarUsuario(dados: SalvarUsuario): Promise<string | null> {
+    const resposta = await chamarFuncaoUsuarios({ ...dados, acao: 'criar', acessos: {}, empresa_padrao_id: null });
+    return resposta?.usuario_id ?? resposta?.usuario?.id ?? null;
   },
   async atualizarUsuario(id: string, dados: SalvarUsuario): Promise<void> {
-    await chamarFuncaoUsuarios({ acao: 'atualizar', usuario_id: id, ...dados });
+    await chamarFuncaoUsuarios({ ...dados, acao: 'atualizar', usuario_id: id });
   },
   async excluirUsuario(id: string): Promise<void> {
     await chamarFuncaoUsuarios({ acao: 'excluir', usuario_id: id });

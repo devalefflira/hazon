@@ -6,13 +6,14 @@ import type { EmpresaGestao, PerfilGestao, SalvarUsuario, UsuarioGestao } from '
 
 interface CadastroUsuarioProps {
   usuarioEdicao: UsuarioGestao | null;
+  configurandoAcessos: boolean;
   perfis: PerfilGestao[];
   empresas: EmpresaGestao[];
   onSalvar: (dados: SalvarUsuario) => Promise<void>;
   onCancelar: () => void;
 }
 
-export default function CadastroUsuario({ usuarioEdicao, perfis, empresas, onSalvar, onCancelar }: CadastroUsuarioProps) {
+export default function CadastroUsuario({ usuarioEdicao, configurandoAcessos, perfis, empresas, onSalvar, onCancelar }: CadastroUsuarioProps) {
   const [nome, setNome] = useState(usuarioEdicao?.nome ?? '');
   const [email, setEmail] = useState(usuarioEdicao?.email ?? '');
   const [senha, setSenha] = useState('');
@@ -72,80 +73,88 @@ export default function CadastroUsuario({ usuarioEdicao, perfis, empresas, onSal
       <form onSubmit={handleSubmit} className="w-full max-w-lg bg-white rounded-3xl p-6 shadow-2xl flex flex-col gap-4 max-h-[90vh]">
         <div className="flex justify-between items-center border-b border-gray-100 pb-2">
           <h3 className="text-[#09797a] font-black text-base uppercase">
-            {usuarioEdicao ? 'EDITAR USUÁRIO' : 'NOVO USUÁRIO'}
+            {configurandoAcessos ? 'CONFIGURAR PERMISSÕES' : usuarioEdicao ? 'EDITAR USUÁRIO' : 'NOVO USUÁRIO'}
           </h3>
           <button type="button" onClick={onCancelar} disabled={salvando} aria-label="Voltar" className="h-10 px-3 text-[#09797a] font-bold text-xl">←</button>
         </div>
 
         <div className="overflow-y-auto flex flex-col gap-3 pr-1 flex-1">
-          <div className="flex flex-col gap-1">
-            <label className="text-[10px] font-bold text-gray-500 uppercase px-1">Nome Completo</label>
-            <input
-              type="text"
-              required
-              value={nome}
-              onChange={(e) => setNome(e.target.value)}
-              className="w-full h-10 text-xs bg-gray-50 border border-gray-200 px-3 rounded-xl font-bold text-gray-800"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div className="flex flex-col gap-1">
-              <label className="text-[10px] font-bold text-gray-500 uppercase px-1">E-mail</label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full h-10 text-xs bg-gray-50 border border-gray-200 px-3 rounded-xl font-bold text-gray-800"
-              />
-            </div>
-
-            <div className="flex flex-col gap-1">
-              <label className="text-[10px] font-bold text-gray-500 uppercase px-1">
-                {usuarioEdicao ? 'Nova Senha (Opcional)' : 'Senha'}
-              </label>
-              <input
-                type="password"
-                required={!usuarioEdicao}
-                minLength={6}
-                value={senha}
-                onChange={(e) => setSenha(e.target.value)}
-                className="w-full h-10 text-xs bg-gray-50 border border-gray-200 px-3 rounded-xl font-bold text-gray-800"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div className="flex flex-col gap-1">
-              <label className="text-[10px] font-bold text-gray-500 uppercase px-1">Setor</label>
-              <input
-                type="text"
-                required
-                value={setor}
-                onChange={(e) => setSetor(e.target.value)}
-                className="w-full h-10 text-xs bg-gray-50 border border-gray-200 px-3 rounded-xl font-bold text-gray-800"
-              />
-            </div>
-
-            {perfis.length > 0 && (
+          {configurandoAcessos ? (
+            <p role="status" className="rounded-xl bg-teal-50 p-3 text-sm text-teal-950">
+              <strong>{usuarioEdicao?.nome}</strong> foi cadastrado. Escolha as empresas e os módulos que deseja liberar.
+            </p>
+          ) : (
+            <>
               <div className="flex flex-col gap-1">
-                <label className="text-[10px] font-bold text-gray-500 uppercase px-1">Perfil do Usuário</label>
-                <select
-                  value={perfilId}
-                  disabled={integral}
-                  onChange={(e) => setPerfilId(e.target.value)}
-                  className="w-full h-10 text-xs bg-gray-50 border border-gray-200 px-3 rounded-xl font-bold text-gray-800 uppercase"
-                >
-                  {perfis.map((p) => (
-                    <option key={p.id} value={p.id}>{p.nome}</option>
-                  ))}
-                </select>
+                <label className="text-[10px] font-bold text-gray-500 uppercase px-1">Nome Completo</label>
+                <input
+                  type="text"
+                  required
+                  value={nome}
+                  onChange={(e) => setNome(e.target.value)}
+                  className="w-full h-10 text-xs bg-gray-50 border border-gray-200 px-3 rounded-xl font-bold text-gray-800"
+                />
               </div>
-            )}
-          </div>
 
-          <fieldset disabled={salvando || integral} className="flex flex-col gap-2 border-t border-gray-100 pt-2">
+              <div className="grid grid-cols-2 gap-2">
+                <div className="flex flex-col gap-1">
+                  <label className="text-[10px] font-bold text-gray-500 uppercase px-1">E-mail</label>
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full h-10 text-xs bg-gray-50 border border-gray-200 px-3 rounded-xl font-bold text-gray-800"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label className="text-[10px] font-bold text-gray-500 uppercase px-1">
+                    {usuarioEdicao ? 'Nova Senha (Opcional)' : 'Senha'}
+                  </label>
+                  <input
+                    type="password"
+                    required={!usuarioEdicao}
+                    minLength={6}
+                    value={senha}
+                    onChange={(e) => setSenha(e.target.value)}
+                    className="w-full h-10 text-xs bg-gray-50 border border-gray-200 px-3 rounded-xl font-bold text-gray-800"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="flex flex-col gap-1">
+                  <label className="text-[10px] font-bold text-gray-500 uppercase px-1">Setor</label>
+                  <input
+                    type="text"
+                    required
+                    value={setor}
+                    onChange={(e) => setSetor(e.target.value)}
+                    className="w-full h-10 text-xs bg-gray-50 border border-gray-200 px-3 rounded-xl font-bold text-gray-800"
+                  />
+                </div>
+
+                {perfis.length > 0 && (
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] font-bold text-gray-500 uppercase px-1">Perfil do Usuário</label>
+                    <select
+                      value={perfilId}
+                      disabled={integral}
+                      onChange={(e) => setPerfilId(e.target.value)}
+                      className="w-full h-10 text-xs bg-gray-50 border border-gray-200 px-3 rounded-xl font-bold text-gray-800 uppercase"
+                    >
+                      {perfis.map((p) => (
+                        <option key={p.id} value={p.id}>{p.nome}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+            </>
+          )}
+          {usuarioEdicao && <fieldset disabled={salvando || integral} className="flex flex-col gap-2 border-t border-gray-100 pt-2">
             <legend className="text-[10px] font-black text-gray-500 uppercase">Empresas habilitadas</legend>
             {integral ? (
               <p className="text-xs font-semibold text-[#09797a]">Acesso integral de administrador às empresas do Grupo BV.</p>
@@ -179,7 +188,7 @@ export default function CadastroUsuario({ usuarioEdicao, perfis, empresas, onSal
                 )}
               </>
             )}
-          </fieldset>
+          </fieldset>}
 
           {!integral && empresaDosModulos && (
 
@@ -224,14 +233,14 @@ export default function CadastroUsuario({ usuarioEdicao, perfis, empresas, onSal
             disabled={salvando}
             className="flex-1 py-3 bg-gray-100 text-gray-600 rounded-2xl text-xs font-bold uppercase"
           >
-            Cancelar
+            {configurandoAcessos ? 'Configurar depois' : 'Cancelar'}
           </button>
           <button
             type="submit"
             disabled={salvando}
             className="flex-1 py-3 bg-[#09797a] hover:bg-[#075f60] text-white rounded-2xl text-xs font-black uppercase shadow-md active:scale-95 transition-all disabled:opacity-40"
           >
-            {salvando ? 'Salvando...' : 'Salvar Usuário'}
+            {salvando ? 'Salvando...' : configurandoAcessos ? 'Salvar permissões' : usuarioEdicao ? 'Salvar usuário' : 'Cadastrar usuário'}
           </button>
         </div>
       </form>

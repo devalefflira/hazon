@@ -16,6 +16,7 @@ export default function Usuarios({ onVoltarParaHome }: UsuariosProps) {
   const usuarios = dados?.usuarios ?? [];
   const [modalAberto, setModalAberto] = useState(false);
   const [usuarioEdicao, setUsuarioEdicao] = useState<UsuarioGestao | null>(null);
+  const [configurandoAcessos, setConfigurandoAcessos] = useState(false);
 
   const carregarDados = () => {
     setLoading(true);
@@ -35,16 +36,36 @@ export default function Usuarios({ onVoltarParaHome }: UsuariosProps) {
     return () => { ativo = false; };
   }, [revisao]);
 
+  const fecharFormulario = () => {
+    setModalAberto(false);
+    setUsuarioEdicao(null);
+    setConfigurandoAcessos(false);
+  };
+
   const handleSalvarUsuario = async (payload: SalvarUsuario) => {
     if (usuarioEdicao) {
       await usuariosService.atualizarUsuario(usuarioEdicao.id, payload);
-      alert('Usuário atualizado com sucesso!');
+      alert(configurandoAcessos ? 'Permissões salvas com sucesso!' : 'Usuário atualizado com sucesso!');
+      fecharFormulario();
     } else {
-      await usuariosService.criarUsuario(payload);
-      alert('Usuário cadastrado com sucesso!');
+      const id = await usuariosService.criarUsuario(payload);
+      if (id) {
+        setUsuarioEdicao({
+          id,
+          nome: payload.nome,
+          email: payload.email.toLowerCase(),
+          setor: payload.setor,
+          perfil_id: payload.perfil_id,
+          perfil_nome: dados?.perfis.find((perfil) => perfil.id === payload.perfil_id)?.nome ?? null,
+          acesso_integral: false,
+          empresas: [],
+        });
+        setConfigurandoAcessos(true);
+      } else {
+        alert('Usuário cadastrado. Consulte a lista e use Editar para configurar as permissões.');
+        fecharFormulario();
+      }
     }
-    setModalAberto(false);
-    setUsuarioEdicao(null);
     carregarDados();
   };
 
@@ -156,14 +177,13 @@ export default function Usuarios({ onVoltarParaHome }: UsuariosProps) {
       {/* MODAL DE CADASTRO / EDIÇÃO */}
       {modalAberto && dados && (
         <CadastroUsuario
+          key={usuarioEdicao?.id ?? 'novo'}
           usuarioEdicao={usuarioEdicao}
+          configurandoAcessos={configurandoAcessos}
           perfis={dados.perfis}
           empresas={dados.empresas}
           onSalvar={handleSalvarUsuario}
-          onCancelar={() => {
-            setModalAberto(false);
-            setUsuarioEdicao(null);
-          }}
+          onCancelar={fecharFormulario}
         />
       )}
     </div>
