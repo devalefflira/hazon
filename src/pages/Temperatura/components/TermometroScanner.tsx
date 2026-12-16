@@ -55,7 +55,7 @@ export function TermometroScanner({ onCaptura, onFechar }: TermometroScannerProp
         setStatusTexto('Aponte para o display do termômetro');
 
         // Loop de processamento otimizado
-        intervaloProcessamento = setInterval(async () => {
+        intervaloProcessamento = window.setInterval(async () => {
           if (!videoRef.current || !canvasRef.current || !ativo || processandoQuadro) return;
 
           const video = videoRef.current;
