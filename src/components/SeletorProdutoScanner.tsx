@@ -29,6 +29,7 @@ interface Props {
   autoFocus?: boolean;
   exibirDescricaoCompleta?: boolean;
   onCadastroRapido?: (codigoInicial: string) => void;
+  onAbrirCamera?: () => void;
   selecaoMultipla?: {
     ids: ReadonlySet<string>;
     onAlterar: (produto: ProdutoBusca, marcado: boolean) => void;
@@ -49,6 +50,7 @@ export const SeletorProdutoScanner: React.FC<Props> = ({
   autoFocus = false,
   exibirDescricaoCompleta = false,
   onCadastroRapido,
+  onAbrirCamera,
   selecaoMultipla
 }) => {
   const [termoBusca, setTermoBusca] = useState('');
@@ -281,7 +283,7 @@ export const SeletorProdutoScanner: React.FC<Props> = ({
         {/* Botão de Câmera / Bipagem */}
         <button
           type="button"
-          onClick={() => setScannerAberto(true)}
+          onClick={onAbrirCamera ?? (() => setScannerAberto(true))}
           className="w-11 h-11 bg-[#09797a] hover:bg-[#075f60] text-white rounded-xl flex items-center justify-center transition-all cursor-pointer shadow-xs active:scale-95 flex-shrink-0"
           title="Abrir Câmera para Leitura de Código de Barras"
         >

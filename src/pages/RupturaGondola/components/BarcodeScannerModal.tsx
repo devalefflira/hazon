@@ -6,52 +6,152 @@ interface BarcodeScannerModalProps {
   onScanSuccess: (codigoLido: string) => void;
   onFechar: () => void;
   somenteQr?: boolean;
+  leituraRestrita?: boolean;
 }
 
-export function BarcodeScannerModal({ onScanSuccess, onFechar, somenteQr = false }: BarcodeScannerModalProps) {
+type Luz = 'escura' | 'clara' | 'normal';
+
+function medirLuz(contexto: CanvasRenderingContext2D, recorte: HTMLCanvasElement): Luz {
+  const { width, height } = contexto.canvas;
+  contexto.drawImage(recorte, 0, 0, width, height);
+  const { data } = contexto.getImageData(0, 0, width, height);
+  let escuros = 0;
+  let claros = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const brilho = data[i] * 0.2126 + data[i + 1] * 0.7152 + data[i + 2] * 0.0722;
+    if (brilho < 32) escuros++;
+    if (brilho > 247) claros++;
+  }
+  if (escuros / (width * height) >= 0.75) return 'escura';
+  if (claros / (width * height) >= 0.88) return 'clara';
+  return 'normal';
+}
+
+export function BarcodeScannerModal({ onScanSuccess, onFechar, somenteQr = false, leituraRestrita = false }: BarcodeScannerModalProps) {
   const scannerId = `reader-camera-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const [erro, setErro] = useState('');
+  const [focando, setFocando] = useState(leituraRestrita);
+  const [luz, setLuz] = useState<Luz>('normal');
   const callbacks = useRef({ onScanSuccess, onFechar });
   useEffect(() => { callbacks.current = { onScanSuccess, onFechar }; }, [onScanSuccess, onFechar]);
 
   useEffect(() => {
-    const leitor = somenteQr
-      ? new Html5Qrcode(scannerId, { formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE], verbose: false })
-      : new Html5Qrcode(scannerId);
+    const formatos = somenteQr ? [Html5QrcodeSupportedFormats.QR_CODE] : leituraRestrita ? [
+      Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.EAN_8,
+      Html5QrcodeSupportedFormats.UPC_A, Html5QrcodeSupportedFormats.UPC_E,
+      Html5QrcodeSupportedFormats.CODE_128, Html5QrcodeSupportedFormats.CODE_39,
+      Html5QrcodeSupportedFormats.CODE_93, Html5QrcodeSupportedFormats.ITF,
+      Html5QrcodeSupportedFormats.CODABAR, Html5QrcodeSupportedFormats.RSS_14,
+      Html5QrcodeSupportedFormats.RSS_EXPANDED
+    ] : undefined;
+    const leitor = new Html5Qrcode(scannerId, { formatsToSupport: formatos, verbose: false });
     let encerrado = false;
     let capturado = false;
+    let pronto = !leituraRestrita;
+    let iniciou = false;
+    let foco: number | undefined;
+    let medicao: number | undefined;
+    const cicloCamera = new AbortController();
+    let candidato: { codigo: string; desde: number; ultima: number } | undefined;
     const parar = async () => {
-      if (!leitor.isScanning) return;
+      if (!iniciou) return;
+      iniciou = false;
       try { await leitor.stop(); leitor.clear(); }
       catch (falha) { console.warn('Erro ao finalizar câmera:', falha); }
     };
 
-    void leitor.start(
-      { facingMode: 'environment' },
-      {
-        fps: 20,
-        qrbox: somenteQr ? (largura, altura) => {
-          const tamanho = Math.floor(Math.min(largura, altura) * 0.75);
-          return { width: tamanho, height: tamanho };
-        } : { width: 280, height: 160 }
-      },
-      texto => {
-        if (encerrado || capturado) return;
-        capturado = true;
-        navigator.vibrate?.(100);
-        callbacks.current.onScanSuccess(texto.trim());
-        callbacks.current.onFechar();
-      },
-      () => {}
-    ).then(() => { if (encerrado) void parar(); }).catch(falha => {
+    async function iniciar() {
+      // Aguarda a montagem do leitor antes de pedir acesso à câmera.
+      await Promise.resolve();
+      if (encerrado) return;
+      await leitor.start(
+        { facingMode: 'environment' },
+        {
+          fps: leituraRestrita ? 12 : 20,
+          disableFlip: leituraRestrita,
+          qrbox: somenteQr ? (largura, altura) => {
+            const tamanho = Math.floor(Math.min(largura, altura) * 0.75);
+            return { width: tamanho, height: tamanho };
+          } : leituraRestrita ? (largura, altura) => ({
+            width: Math.floor(largura * 0.86), height: Math.floor(altura * 0.36)
+          }) : { width: 280, height: 160 }
+        },
+        texto => {
+          const codigo = texto.trim();
+          if (encerrado || capturado || !pronto || !codigo) return;
+          if (leituraRestrita) {
+            const agora = performance.now();
+            if (candidato?.codigo !== codigo || agora - candidato.ultima > 400) {
+              candidato = { codigo, desde: agora, ultima: agora };
+              return;
+            }
+            candidato.ultima = agora;
+            if (agora - candidato.desde < 150) return;
+          }
+          capturado = true;
+          navigator.vibrate?.(100);
+          callbacks.current.onScanSuccess(codigo);
+          callbacks.current.onFechar();
+        },
+        () => {}
+      );
+      iniciou = true;
+      if (encerrado) { void parar(); return; }
+      if (!leituraRestrita) return;
+      leitor.pause(false);
+      const visor = document.getElementById(scannerId);
+      const video = visor?.querySelector('video');
+      const iniciarFoco = () => {
+        const trilha = (video?.srcObject as MediaStream | null)?.getVideoTracks()[0];
+        const capacidades = trilha?.getCapabilities?.() as (MediaTrackCapabilities & { focusMode?: string[] }) | undefined;
+        if (capacidades?.focusMode?.includes('continuous')) {
+          const ajuste = { focusMode: 'continuous' } as MediaTrackConstraintSet;
+          void trilha?.applyConstraints({ advanced: [ajuste] }).catch(() => {});
+        }
+        foco = window.setTimeout(() => {
+          if (encerrado) return;
+          leitor.resume();
+          pronto = true;
+          setFocando(false);
+        }, 750);
+      };
+      if (video && video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+        video.addEventListener('playing', iniciarFoco, { once: true, signal: cicloCamera.signal });
+      } else iniciarFoco();
+
+      // O canvas do html5-qrcode contém exatamente os pixels enviados ao decodificador.
+      const amostra = document.createElement('canvas');
+      amostra.width = 48;
+      amostra.height = 16;
+      const contexto = amostra.getContext('2d', { willReadFrequently: true });
+      let anterior: Luz = 'normal';
+      let consecutivas = 0;
+      medicao = window.setInterval(() => {
+        const recorte = visor?.querySelector('canvas');
+        if (!pronto || !contexto || !recorte) return;
+        const atual = medirLuz(contexto, recorte);
+        consecutivas = atual === anterior ? consecutivas + 1 : 1;
+        anterior = atual;
+        if (consecutivas >= 3) setLuz(atual);
+      }, 220);
+    }
+
+    void iniciar().catch(falha => {
+      void parar();
       if (!encerrado) {
         console.error('Falha ao abrir câmera:', falha);
         setErro('Não foi possível abrir a câmera. Confira a permissão do navegador.');
       }
     });
 
-    return () => { encerrado = true; void parar(); };
-  }, [scannerId, somenteQr]);
+    return () => {
+      encerrado = true;
+      cicloCamera.abort();
+      window.clearTimeout(foco);
+      window.clearInterval(medicao);
+      void parar();
+    };
+  }, [leituraRestrita, scannerId, somenteQr]);
 
   return (
     <div
@@ -60,7 +160,7 @@ export function BarcodeScannerModal({ onScanSuccess, onFechar, somenteQr = false
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm bg-slate-900 rounded-3xl p-4 shadow-2xl flex flex-col items-center gap-3 border border-slate-700 animate-slideUp"
+        className={`w-full max-w-sm bg-slate-900 rounded-3xl p-4 shadow-2xl flex flex-col items-center gap-3 border border-slate-700 animate-slideUp ${leituraRestrita ? 'max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain' : ''}`}
       >
         <div className="w-full flex items-center justify-between pb-2 border-b border-slate-800">
           <div className="flex items-center gap-2">
@@ -71,6 +171,7 @@ export function BarcodeScannerModal({ onScanSuccess, onFechar, somenteQr = false
           </div>
           <button
             type="button"
+            aria-label="Fechar câmera"
             onClick={onFechar}
             className="w-7 h-7 rounded-full bg-slate-800 text-slate-300 font-bold flex items-center justify-center text-xs hover:bg-slate-700 cursor-pointer"
           >
@@ -79,19 +180,26 @@ export function BarcodeScannerModal({ onScanSuccess, onFechar, somenteQr = false
         </div>
 
         {/* Div de renderização do vídeo da câmara */}
-        <div className="w-full relative overflow-hidden rounded-2xl bg-black border border-slate-700 aspect-4/3 flex items-center justify-center">
-          <div id={scannerId} className="w-full h-full"></div>
+        <div className={`relative w-full overflow-hidden rounded-2xl border border-slate-700 bg-black ${leituraRestrita ? 'shrink-0' : 'aspect-4/3 flex items-center justify-center'}`}>
+          <div id={scannerId} className={leituraRestrita ? 'relative min-h-24 w-full [&>div:last-child]:!hidden' : 'w-full h-full'}></div>
           
           {/* Mira visual guia */}
-          <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
+          {!leituraRestrita && <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
             <div className="w-64 h-24 border-2 border-dashed border-teal-400/80 rounded-xl animate-pulse"></div>
-          </div>
+          </div>}
         </div>
 
         {erro && <p role="alert" className="text-sm text-red-200">{erro}</p>}
-        <p className="text-[11px] text-slate-400 font-medium text-center">
-          {somenteQr ? 'Aponte a câmera para o QR da prateleira.' : 'Aponte a câmera para o código de barras do produto.'}
+        <p role="status" className="text-center text-sm font-medium text-slate-200">
+          {somenteQr ? 'Aponte a câmera para o QR da prateleira.' : leituraRestrita
+            ? 'Enquadre o código inteiro no retângulo e mantenha o celular firme.' : 'Aponte a câmera para o código de barras do produto.'}
         </p>
+        {leituraRestrita && !erro && (
+          <p aria-live="polite" className="min-h-5 text-center text-sm font-semibold text-amber-200">
+            {focando ? 'Aguardando a câmera focar…' : luz === 'escura' ? 'Está muito escuro. Aproxime uma fonte de luz.'
+              : luz === 'clara' ? 'Está muito claro. Incline o produto ou afaste a luz para reduzir o reflexo.' : ''}
+          </p>
+        )}
 
         <button
           type="button"

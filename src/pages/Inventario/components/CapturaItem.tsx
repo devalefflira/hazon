@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, MapPin, Pause, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import { SeletorProdutoScanner } from '../../../components/SeletorProdutoScanner';
 import type { ProdutoBusca } from '../../../components/SeletorProdutoScanner';
+import { PageHeader } from '../../../components/ui/PageHeader';
+import { BarcodeScannerModal } from '../../RupturaGondola/components/BarcodeScannerModal';
 import { inventarioService } from '../services/inventarioService';
 import { FORMAS_CONTAGEM } from '../types/inventario';
 import type { EscopoInventario, FormaContagem, InventarioAtivo, ItemInventariado, LocalCaptura } from '../types/inventario';
 import {
-  agruparItens, converterQuantidade, custoDoItem, custoUnitario, dataBrasileira, descreverQuantidades,
+  converterQuantidade, custoDoItem, custoUnitario, dataBrasileira, descreverQuantidades,
   lerQuantidade, mensagemErro, mesmoRegistro, numeroColeta, resumirItens, valorEstoque
 } from '../utils/contagemInventario';
 import { descreverEscopo, validarProdutoNoEscopo } from '../utils/escopoInventario';
@@ -31,6 +33,21 @@ const perigo = `${botao} border border-red-200 bg-white text-red-700 hover:bg-re
 const campo = 'block w-full min-h-12 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-base text-slate-900 focus:outline-2 focus:outline-[#09797a]';
 const painel = 'min-w-0 rounded-2xl border border-slate-200 bg-white p-4';
 
+type Leitura = { codigo: string } & (
+  { estado: 'consultando' | 'erro' } | { estado: 'resultado'; produtos: ProdutoBusca[] }
+);
+
+const textoBusca = (valor: string) => valor.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+
+function DadosProduto({ produto }: { produto: ProdutoBusca }) {
+  return (
+    <span className="block min-w-0 space-y-1 break-words">
+      <span className="block text-base font-extrabold">{produto.descricao}</span>
+      <span className="block text-sm text-slate-700">Cód. {produto.codprod} {produto.codbarra && `· EAN ${produto.codbarra}`} · {produto.unidade || 'UN'}</span>
+    </span>
+  );
+}
+
 export default function CapturaItem({
   coleta, itensIniciais, locais, localPadrao, escopo, empresa, somenteConsulta, onEditar, onFechar
 }: Props) {
@@ -42,13 +59,20 @@ export default function CapturaItem({
       if (!rascunho) return itensIniciais;
       const pendente = JSON.parse(rascunho) as { versao: number; alterados: ItemInventariado[]; removidos: string[] };
       if (pendente.versao !== coleta.versao_contagem) return itensIniciais;
-      const alterados = new Set([...pendente.alterados.map(item => item.id), ...pendente.removidos]);
-      return [...itensIniciais.filter(item => !alterados.has(item.id)), ...pendente.alterados];
+      const alterados = new Map(pendente.alterados.map(item => [item.id, item]));
+      const originais = new Set(itensIniciais.map(item => item.id));
+      const removidos = new Set(pendente.removidos);
+      return [
+        ...itensIniciais.filter(item => !removidos.has(item.id)).map(item => alterados.get(item.id) ?? item),
+        ...pendente.alterados.filter(item => !originais.has(item.id))
+      ];
     } catch {
       return itensIniciais;
     }
   });
   const [produto, setProduto] = useState<ProdutoBusca | null>(null);
+  const [camera, setCamera] = useState(false);
+  const [leitura, setLeitura] = useState<Leitura | null>(null);
   const [codigoCadastro, setCodigoCadastro] = useState<string | null>(null);
   const [editando, setEditando] = useState<ItemInventariado | null>(null);
   const [localFixo, setLocalFixo] = useState(true);
@@ -62,8 +86,11 @@ export default function CapturaItem({
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState('');
+  const [buscaItens, setBuscaItens] = useState('');
+  const [filtroLocal, setFiltroLocal] = useState('');
   const topo = useRef<HTMLElement>(null);
-  const formulario = useRef<HTMLFormElement>(null);
+  const dialogo = useRef<HTMLDialogElement>(null);
+  const consultaCamera = useRef<AbortController | null>(null);
   const campoQuantidade = useRef<HTMLInputElement>(null);
   const alterados = useMemo(() => {
     const originais = new Map(itensIniciais.map(item => [item.id, item]));
@@ -76,7 +103,15 @@ export default function CapturaItem({
   const haAlteracoes = Boolean(alterados.length || removidos.length || produto);
   const finalizada = coleta.status === 'Finalizado';
   const resumo = useMemo(() => resumirItens(itens), [itens]);
-  const grupos = useMemo(() => agruparItens(itens), [itens]);
+  const lista = useMemo(() => {
+    const termos = textoBusca(buscaItens).split(/\s+/).filter(Boolean);
+    return [...itens].reverse().filter(item => {
+      if (filtroLocal && filtroLocal !== item.local_captura_id) return false;
+      const dados = textoBusca([item.produtos?.descricao, item.produtos?.codprod, item.produtos?.codbarra, item.lote].join(' '));
+      return termos.every(termo => dados.includes(termo));
+    });
+  }, [buscaItens, filtroLocal, itens]);
+  const modalAberto = !somenteConsulta && codigoCadastro === null && Boolean(produto || leitura);
   const base = converterQuantidade(forma, quantidade, fator);
   const custoSelecionado = produto?.id === editando?.produto_id
     ? editando?.custo_unitario_contagem ?? produto?.custoreal
@@ -84,14 +119,28 @@ export default function CapturaItem({
 
   useEffect(() => {
     window.scrollTo(0, 0);
+    return () => consultaCamera.current?.abort();
   }, []);
+
+  useLayoutEffect(() => {
+    const modal = dialogo.current;
+    if (!modalAberto || !modal) return;
+    modal.showModal();
+    return () => modal.close();
+  }, [modalAberto]);
+
+  useLayoutEffect(() => {
+    if (!produto) return;
+    campoQuantidade.current?.focus({ preventScroll: true });
+    campoQuantidade.current?.select();
+  }, [produto, editando]);
 
   useEffect(() => {
     if (somenteConsulta) return;
     try {
       if (alterados.length || removidos.length) {
         sessionStorage.setItem(chaveRascunho, JSON.stringify({ versao: coleta.versao_contagem, alterados, removidos }));
-      }
+      } else sessionStorage.removeItem(chaveRascunho);
     } catch {
       // A coleta continua disponível em memória quando o navegador bloqueia o armazenamento.
     }
@@ -127,7 +176,35 @@ export default function CapturaItem({
     }
     setErro('');
     setAviso('');
+    setLeitura(null);
     setProduto(selecionado);
+  }
+
+  async function consultarCodigo(codigo: string) {
+    consultaCamera.current?.abort();
+    const consulta = new AbortController();
+    consultaCamera.current = consulta;
+    setErro('');
+    setLeitura({ codigo, estado: 'consultando' });
+    try {
+      const produtos = await inventarioService.buscarProdutoBipado(codigo, consulta.signal);
+      if (!consulta.signal.aborted) setLeitura({ codigo, estado: 'resultado', produtos });
+    } catch (falha) {
+      if (consulta.signal.aborted) return;
+      setLeitura({ codigo, estado: 'erro' });
+      setErro(mensagemErro(falha));
+    }
+  }
+
+  function fecharModal() {
+    consultaCamera.current?.abort();
+    setLeitura(null);
+    limparFormulario();
+  }
+
+  function tentarOutraLeitura() {
+    fecharModal();
+    setCamera(true);
   }
 
   function editarItem(item: ItemInventariado) {
@@ -145,12 +222,16 @@ export default function CapturaItem({
     setDuplicado(null);
     setErro('');
     setAviso('');
-    formulario.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
 
   function confirmarItem(novo: ItemInventariado, remover: string[] = []) {
-    const descartados = new Set([...remover, novo.id]);
-    setItens(atuais => [...atuais.filter(item => !descartados.has(item.id)), novo]);
+    const descartados = new Set(remover);
+    setItens(atuais => {
+      const mantidos = atuais.filter(item => !descartados.has(item.id));
+      return mantidos.some(item => item.id === novo.id)
+        ? mantidos.map(item => item.id === novo.id ? novo : item)
+        : [...mantidos, novo];
+    });
     limparFormulario();
     setAviso(`${novo.produtos?.descricao ?? 'Item'} registrado com ${numeroColeta.format(novo.quantidade_contabilizada)} ${novo.produtos?.unidade || 'UN'}.`);
   }
@@ -233,7 +314,6 @@ export default function CapturaItem({
       }
     } else if (produto || duplicado) {
       setErro('Adicione o item em preenchimento ou limpe o formulário antes de continuar.');
-      formulario.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
       return;
     }
 
@@ -295,7 +375,7 @@ export default function CapturaItem({
             </div>
             {resumo.semCusto > 0 && <p className="col-span-2 text-xs font-semibold text-amber-900">{resumo.semCusto} linha(s) sem custo cadastrado.</p>}
           </div>
-          {erro && <p role="alert" className="mt-2 rounded-xl bg-red-50 p-2 text-sm font-semibold text-red-800">{erro}</p>}
+          {erro && !modalAberto && <p role="alert" className="mt-2 rounded-xl bg-red-50 p-2 text-sm font-semibold text-red-800">{erro}</p>}
         </div>
       </header>
 
@@ -314,136 +394,199 @@ export default function CapturaItem({
           </section>
 
           {!somenteConsulta && (
-            <form ref={formulario} className={`${painel} scroll-mt-56`} onSubmit={evento => { evento.preventDefault(); prepararItem(); }}>
-              <fieldset disabled={salvando} className="min-w-0 space-y-4">
-                <h2 className="text-lg font-black">{editando ? 'Editar item' : 'Contar produto'}</h2>
-                <label className="flex min-h-12 items-center gap-3 rounded-xl bg-slate-50 px-3 py-2 text-sm font-semibold">
-                  <input type="checkbox" role="switch" checked={localFixo} disabled={!!duplicado} className="h-5 w-5 shrink-0 accent-[#09797a]"
-                    onChange={evento => {
-                      setLocalFixo(evento.target.checked);
-                      if (evento.target.checked) setLocalId(localPadrao);
-                    }} />
-                  Fixar local padrão
-                </label>
-                {!localFixo && (
-                  <label className="block text-sm font-semibold">Local deste item
-                    <select value={localId} disabled={!!duplicado} onChange={evento => setLocalId(evento.target.value)} className={campo} required>
-                      <option value="">Selecione o local</option>
-                      {locais.map(local => <option key={local.id} value={local.id}>{local.nome}</option>)}
-                    </select>
-                  </label>
-                )}
-                {!produto ? (
-                  <SeletorProdutoScanner
-                    onSelecionarProduto={selecionarProduto}
-                    onCadastroRapido={setCodigoCadastro}
-                    tituloCard="Buscar ou bipar produto"
-                    placeholder="Descrição, código ou EAN"
-                    exibirDescricaoCompleta
-                    selecionarAoEnter
-                  />
-                ) : (
-                  <>
-                    <div className="rounded-xl border border-teal-200 bg-teal-50 p-3">
-                      <p className="break-words text-base font-extrabold">{produto.descricao}</p>
-                      <p className="mt-1 break-words text-sm text-slate-700">Cód. {produto.codprod} {produto.codbarra && `· EAN ${produto.codbarra}`}</p>
-                      <p className="text-sm text-slate-700">Unidade do cadastro <strong>{produto.unidade || 'UN'}</strong></p>
-                      <p className="text-sm text-slate-700">Custo unitário <strong>{custoSelecionado == null ? 'Sem custo' : custoUnitario.format(custoSelecionado)}</strong></p>
-                    </div>
-                    <label className="block text-sm font-semibold">Forma de contagem
-                      <select value={forma} disabled={!!duplicado} onChange={evento => setForma(evento.target.value as FormaContagem)} className={campo}>
-                        {FORMAS_CONTAGEM.map(opcao => <option key={opcao}>{opcao}</option>)}
-                      </select>
-                    </label>
-                    <div className={`grid gap-3 ${forma === 'Unidade' ? '' : 'grid-cols-2'}`}>
-                      <label className="block text-sm font-semibold">Quantidade
-                        <input ref={campoQuantidade} inputMode="decimal" disabled={!!duplicado} value={quantidade} onChange={evento => setQuantidade(evento.target.value)}
-                          className={campo} required />
-                      </label>
-                      {forma !== 'Unidade' && (
-                        <label className="block text-sm font-semibold">Fator de conversão
-                          <input inputMode="decimal" disabled={!!duplicado} value={fator} onChange={evento => setFator(evento.target.value)}
-                            placeholder="Ex. 6" className={campo} required />
-                          <span className="block text-xs font-normal text-slate-600">{produto.unidade || 'UN'} por embalagem</span>
-                        </label>
-                      )}
-                    </div>
-                    <div className="grid gap-3 min-[400px]:grid-cols-2">
-                      <label className="block min-w-0 text-sm font-semibold">Lote <span className="font-normal">(opcional)</span>
-                        <input disabled={!!duplicado} value={lote} onChange={evento => setLote(evento.target.value)} className={campo} />
-                      </label>
-                      <label className="block min-w-0 text-sm font-semibold">Validade <span className="font-normal">(opcional)</span>
-                        <input type="date" disabled={!!duplicado} value={validade} onChange={evento => setValidade(evento.target.value)} className={campo} />
-                      </label>
-                    </div>
-                    {base !== null && (
-                      <p className="break-words rounded-xl bg-slate-100 p-3 text-sm font-semibold">
-                        Total do item {numeroColeta.format(base)} {produto.unidade || 'UN'}{custoSelecionado != null && ` · ${valorEstoque.format(base * custoSelecionado)}`}
-                      </p>
-                    )}
-                    <div className="flex flex-wrap gap-2">
-                      <button type="button" onClick={limparFormulario} className={neutro}>Limpar item</button>
-                      <button disabled={base === null || !localId || !!duplicado} type="submit" className={`${primario} flex flex-1 items-center justify-center gap-2`}>
-                        <Plus size={18} /> {editando ? 'Aplicar edição' : 'Adicionar item'}
-                      </button>
-                    </div>
-                  </>
-                )}
-                {duplicado && (
-                  <section role="group" aria-label="Resolver contagem repetida" className="rounded-xl border border-amber-300 bg-amber-50 p-3">
-                    <p className="text-sm font-bold">Este produto já foi contado no mesmo local, lote e validade.</p>
-                    <p className="mt-1 text-sm">Contagem anterior {numeroColeta.format(duplicado.anteriores.reduce((soma, item) => soma + item.quantidade_contabilizada, 0))} · Nova {numeroColeta.format(duplicado.novo.quantidade_contabilizada)} {produto?.unidade || 'UN'}</p>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <button type="button" className={neutro} onClick={() => setDuplicado(null)}>Voltar</button>
-                      <button type="button" className={neutro} onClick={() => resolverDuplicidade('substituir')}>Substituir</button>
-                      <button type="button" className={primario} onClick={() => resolverDuplicidade('somar')}>Somar</button>
-                    </div>
-                  </section>
-                )}
-                {aviso && <p role="status" className="break-words text-sm font-semibold text-teal-800">{aviso}</p>}
-              </fieldset>
-            </form>
+            <section className={painel} aria-label="Contar produto">
+              <SeletorProdutoScanner
+                onSelecionarProduto={selecionarProduto}
+                onCadastroRapido={setCodigoCadastro}
+                onAbrirCamera={() => setCamera(true)}
+                tituloCard="Buscar ou bipar produto"
+                placeholder="Descrição, código ou EAN"
+                exibirDescricaoCompleta
+                selecionarAoEnter
+              />
+              {aviso && <p role="status" className="mt-3 break-words text-sm font-semibold text-teal-800">{aviso}</p>}
+            </section>
           )}
         </div>
 
         <section className={painel} aria-label="Itens contabilizados">
           <h2 className="mb-3 text-lg font-black">Itens contabilizados</h2>
-          {!grupos.length && <p className="text-sm text-slate-700">Nenhum item contabilizado.</p>}
-          {grupos.map(([chave, grupo]) => (
-            <section key={chave} className="mb-4 last:mb-0">
-              <h3 className="break-words rounded-xl bg-teal-50 p-2.5 text-sm font-bold text-teal-950">{grupo.caminho.join(' › ')}</h3>
-              <ul className="divide-y divide-slate-200">
-                {grupo.itens.map(item => {
-                  const custo = custoDoItem(item);
-                  return (
-                    <li key={item.id} className="space-y-1 py-3">
-                      <p className="break-words text-base font-extrabold">{item.produtos?.descricao ?? 'Produto indisponível'}</p>
-                      <p className="break-words text-sm text-slate-600">
-                        {item.produtos?.codprod && `Cód. ${item.produtos.codprod}`}{item.produtos?.codbarra && ` · EAN ${item.produtos.codbarra}`}
-                      </p>
-                      <p className="break-words text-sm text-slate-700">
-                        {item.locais_captura?.nome ?? 'Local indisponível'}{item.lote && ` · Lote ${item.lote}`}{item.data_validade && ` · Val. ${dataBrasileira(item.data_validade)}`}
-                      </p>
-                      {item.forma_contagem !== 'Unidade' && (
-                        <p className="text-sm text-slate-700">{numeroColeta.format(item.quantidade_informada ?? 0)} × {item.forma_contagem} de {numeroColeta.format(item.fator_conversao ?? 0)}</p>
-                      )}
-                      <p className="text-sm font-bold">{numeroColeta.format(item.quantidade_contabilizada)} {item.produtos?.unidade || 'UN'} · {custo === null ? 'Sem custo' : valorEstoque.format(item.quantidade_contabilizada * custo)}</p>
-                      {!somenteConsulta && (
-                        <div className="flex flex-wrap gap-2 pt-1">
-                          <button type="button" className={`${neutro} flex items-center gap-2`} disabled={salvando || !!duplicado || !item.produtos}
-                            onClick={() => editarItem(item)}><Pencil size={16} /> Editar</button>
-                          <button type="button" className={`${perigo} flex items-center gap-2`} disabled={salvando || !!duplicado}
-                            onClick={() => removerItem(item)}><Trash2 size={16} /> Remover</button>
-                        </div>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ))}
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            <label className="block min-w-0 text-sm font-semibold">Buscar itens da coleta
+              <input type="search" value={buscaItens} onChange={evento => setBuscaItens(evento.target.value)}
+                placeholder="Descrição, código, EAN ou lote" className={campo} />
+            </label>
+            <label className="block min-w-0 text-sm font-semibold">Local
+              <select value={filtroLocal} onChange={evento => setFiltroLocal(evento.target.value)} className={campo}>
+                <option value="">Todos os locais</option>
+                {locais.map(local => <option key={local.id} value={local.id}>{local.nome}</option>)}
+              </select>
+            </label>
+          </div>
+          <p aria-live="polite" className="mt-3 text-sm text-slate-700">
+            {itens.length ? `${lista.length} de ${itens.length} linhas · Mais recentes primeiro` : 'Nenhum item contabilizado.'}
+          </p>
+          {itens.length > 0 && lista.length === 0 && <p className="mt-2 text-sm text-slate-700">Nenhum item corresponde aos filtros.</p>}
+          <ul className="divide-y divide-slate-200">
+            {lista.map(item => {
+              const custo = custoDoItem(item);
+              const detalhes = (
+                <>
+                  {item.produtos ? <DadosProduto produto={item.produtos} /> : <span className="font-bold">Produto indisponível</span>}
+                  <span className="block break-words text-sm text-slate-700">
+                    {item.locais_captura?.nome ?? 'Local indisponível'}{item.lote && ` · Lote ${item.lote}`}{item.data_validade && ` · Val. ${dataBrasileira(item.data_validade)}`}
+                  </span>
+                  {item.forma_contagem !== 'Unidade' && (
+                    <span className="block text-sm text-slate-700">{numeroColeta.format(item.quantidade_informada ?? 0)} × {item.forma_contagem} de {numeroColeta.format(item.fator_conversao ?? 0)}</span>
+                  )}
+                  <span className="block text-sm font-bold">{numeroColeta.format(item.quantidade_contabilizada)} {item.produtos?.unidade || 'UN'} · {custo === null ? 'Sem custo' : valorEstoque.format(item.quantidade_contabilizada * custo)}</span>
+                </>
+              );
+              return (
+                <li key={item.id} className="grid min-w-0 gap-1 py-2">
+                  {!somenteConsulta && item.produtos ? (
+                    <button type="button" disabled={salvando} onClick={() => editarItem(item)}
+                      aria-label={`Editar ${item.produtos.descricao}`}
+                      className="relative min-w-0 space-y-1 rounded-xl px-2 py-2 pr-10 text-left hover:bg-teal-50 focus-visible:outline-2 focus-visible:outline-teal-700">
+                      {detalhes}
+                      <Pencil size={17} aria-hidden="true" className="absolute right-3 top-3 text-[#09797a]" />
+                    </button>
+                  ) : <div className="min-w-0 space-y-1 px-2 py-2">{detalhes}</div>}
+                  {!somenteConsulta && (
+                    <button type="button" className={`${perigo} flex w-fit items-center gap-2`} disabled={salvando}
+                      onClick={() => removerItem(item)}><Trash2 size={16} /> Remover</button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
         </section>
       </div>
+      {modalAberto && (
+        <dialog ref={dialogo} aria-label={produto ? editando ? 'Editar item' : 'Contar produto' : 'Confirmar leitura'}
+          onCancel={evento => { evento.preventDefault(); fecharModal(); }}
+          className="fixed inset-0 m-auto h-dvh max-h-dvh w-full max-w-none overflow-y-auto overscroll-contain bg-slate-100 text-slate-900 backdrop:bg-black/60 sm:h-fit sm:max-h-[92dvh] sm:max-w-xl sm:rounded-3xl">
+          <PageHeader titulo={produto ? editando ? 'Editar item' : 'Contar produto' : 'Confirmar leitura'} onVoltar={fecharModal} />
+          <div className="space-y-3 p-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-4">
+            {erro && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-800">{erro}</p>}
+            {leitura && (
+              <section className={`${painel} space-y-3`} aria-label="Resultado da leitura">
+                <p className="break-all text-sm text-slate-700">Código lido <strong>{leitura.codigo}</strong></p>
+                {leitura.estado === 'consultando' && <p role="status">Consultando catálogo…</p>}
+                {leitura.estado === 'resultado' && (
+                  leitura.produtos.length === 0 ? (
+                    <p role="status" className="font-semibold">Nenhum produto encontrado para este código.</p>
+                  ) : (
+                    <>
+                      <p className="text-sm text-slate-700">
+                        {leitura.produtos.length > 1 ? 'Mais de um produto usa este código. Confira a descrição e selecione o item certo.'
+                          : 'Confira se o produto abaixo corresponde à embalagem.'}
+                      </p>
+                      <ul className="space-y-2">
+                        {leitura.produtos.map(candidato => {
+                          const validacao = escopo ? validarProdutoNoEscopo(candidato, escopo) : null;
+                          return (
+                            <li key={candidato.id} className="space-y-2 rounded-xl border border-teal-200 bg-teal-50 p-3">
+                              <DadosProduto produto={candidato} />
+                              {validacao && !validacao.valido
+                                ? <p className="text-sm font-semibold text-amber-900">{validacao.motivo}</p>
+                                : <button type="button" className={primario} onClick={() => selecionarProduto(candidato)}>Confirmar produto</button>}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </>
+                  )
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={neutro} onClick={tentarOutraLeitura}>Ler novamente</button>
+                  {leitura.estado === 'resultado' && !leitura.produtos.length && (
+                    <button type="button" className={primario} onClick={() => setCodigoCadastro(leitura.codigo)}>Cadastro rápido</button>
+                  )}
+                  {leitura.estado === 'erro' && (
+                    <button type="button" className={primario} onClick={() => void consultarCodigo(leitura.codigo)}>Consultar novamente</button>
+                  )}
+                </div>
+              </section>
+            )}
+            {produto && (
+              <form className={painel} onSubmit={evento => { evento.preventDefault(); prepararItem(); }}>
+                <fieldset disabled={salvando} className="min-w-0 space-y-4">
+                  <div className="rounded-xl border border-teal-200 bg-teal-50 p-3">
+                    <DadosProduto produto={produto} />
+                    <p className="text-sm text-slate-700">Custo unitário <strong>{custoSelecionado == null ? 'Sem custo' : custoUnitario.format(custoSelecionado)}</strong></p>
+                  </div>
+                  <label className="block text-sm font-semibold">Forma de contagem
+                    <select value={forma} disabled={!!duplicado} onChange={evento => setForma(evento.target.value as FormaContagem)} className={campo}>
+                      {FORMAS_CONTAGEM.map(opcao => <option key={opcao}>{opcao}</option>)}
+                    </select>
+                  </label>
+                  <div className={`grid gap-3 ${forma === 'Unidade' ? '' : 'grid-cols-2'}`}>
+                    <label className="block text-sm font-semibold">Quantidade
+                      <input ref={campoQuantidade} inputMode="decimal" disabled={!!duplicado} value={quantidade} onChange={evento => setQuantidade(evento.target.value)}
+                        className={campo} required />
+                    </label>
+                    {forma !== 'Unidade' && (
+                      <label className="block text-sm font-semibold">Fator de conversão
+                        <input inputMode="decimal" disabled={!!duplicado} value={fator} onChange={evento => setFator(evento.target.value)}
+                          placeholder="Ex. 6" className={campo} required />
+                        <span className="block text-xs font-normal text-slate-600">{produto.unidade || 'UN'} por embalagem</span>
+                      </label>
+                    )}
+                  </div>
+                  <div className="grid gap-3 min-[400px]:grid-cols-2">
+                    <label className="block min-w-0 text-sm font-semibold">Lote <span className="font-normal">(opcional)</span>
+                      <input disabled={!!duplicado} value={lote} onChange={evento => setLote(evento.target.value)} className={campo} />
+                    </label>
+                    <label className="block min-w-0 text-sm font-semibold">Validade <span className="font-normal">(opcional)</span>
+                      <input type="date" disabled={!!duplicado} value={validade} onChange={evento => setValidade(evento.target.value)} className={campo} />
+                    </label>
+                  </div>
+                  {base !== null && (
+                    <p className="break-words rounded-xl bg-slate-100 p-3 text-sm font-semibold">
+                      Total do item {numeroColeta.format(base)} {produto.unidade || 'UN'}{custoSelecionado != null && ` · ${valorEstoque.format(base * custoSelecionado)}`}
+                    </p>
+                  )}
+                  <label className="flex min-h-12 items-center gap-3 rounded-xl bg-slate-50 px-3 py-2 text-sm font-semibold">
+                    <input type="checkbox" role="switch" checked={localFixo} disabled={!!duplicado} className="h-5 w-5 shrink-0 accent-[#09797a]"
+                      onChange={evento => {
+                        setLocalFixo(evento.target.checked);
+                        if (evento.target.checked) setLocalId(localPadrao);
+                      }} />
+                    Fixar local padrão
+                  </label>
+                  {!localFixo && (
+                    <label className="block text-sm font-semibold">Local deste item
+                      <select value={localId} disabled={!!duplicado} onChange={evento => setLocalId(evento.target.value)} className={campo} required>
+                        <option value="">Selecione o local</option>
+                        {locais.map(local => <option key={local.id} value={local.id}>{local.nome}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  {duplicado && (
+                    <section role="group" aria-label="Resolver contagem repetida" className="rounded-xl border border-amber-300 bg-amber-50 p-3">
+                      <p className="text-sm font-bold">Este produto já foi contado no mesmo local, lote e validade.</p>
+                      <p className="mt-1 text-sm">Contagem anterior {numeroColeta.format(duplicado.anteriores.reduce((soma, item) => soma + item.quantidade_contabilizada, 0))} · Nova {numeroColeta.format(duplicado.novo.quantidade_contabilizada)} {produto.unidade || 'UN'}</p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button type="button" className={neutro} onClick={() => setDuplicado(null)}>Voltar</button>
+                        <button type="button" className={neutro} onClick={() => resolverDuplicidade('substituir')}>Substituir</button>
+                        <button type="button" className={primario} onClick={() => resolverDuplicidade('somar')}>Somar</button>
+                      </div>
+                    </section>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={fecharModal} className={neutro}>Cancelar</button>
+                    <button disabled={base === null || !localId || !!duplicado} type="submit" className={`${primario} flex flex-1 items-center justify-center gap-2`}>
+                      <Plus size={18} /> {editando ? 'Aplicar edição' : 'Adicionar item'}
+                    </button>
+                  </div>
+                </fieldset>
+              </form>
+            )}
+          </div>
+        </dialog>
+      )}
+      {camera && <BarcodeScannerModal leituraRestrita onScanSuccess={codigo => void consultarCodigo(codigo)} onFechar={() => setCamera(false)} />}
       {codigoCadastro !== null && (
         <CadastroRapidoProduto
           inventarioId={coleta.id}
@@ -451,11 +594,8 @@ export default function CapturaItem({
           onCancelar={() => setCodigoCadastro(null)}
           onSalvar={(novoProduto) => {
             setCodigoCadastro(null);
+            setLeitura(null);
             selecionarProduto(novoProduto);
-            requestAnimationFrame(() => {
-              campoQuantidade.current?.focus();
-              campoQuantidade.current?.select();
-            });
           }}
         />
       )}

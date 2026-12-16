@@ -80,6 +80,17 @@ export const inventarioService = {
     return data ?? [];
   },
 
+  async buscarProdutoBipado(codigo: string, sinal: AbortSignal): Promise<ProdutoBusca[]> {
+    const campos = 'id, codprod, codbarra, descricao, unidade, custoreal, pvenda, departamento, secao, categoria';
+    const { data, error } = await supabase.from('produtos').select(campos)
+      .eq('codbarra', codigo).order('descricao').order('id').abortSignal(sinal);
+    if (error) throw error;
+    if (data?.length) return data;
+    const porCodigo = await supabase.from('produtos').select(campos).eq('codprod', codigo).abortSignal(sinal);
+    if (porCodigo.error) throw porCodigo.error;
+    return porCodigo.data ?? [];
+  },
+
   async listarItensDoInventario(inventarioId: string): Promise<ItemInventariado[]> {
     const itens: ItemInventariado[] = [];
     const tamanho = 500;
@@ -88,6 +99,7 @@ export const inventarioService = {
         .from('inventario_itens')
         .select(CAMPOS_ITENS)
         .eq('inventario_id', inventarioId)
+        .order('ordem_captura', { ascending: true, nullsFirst: true })
         .order('id')
         .range(inicio, inicio + tamanho - 1);
       if (error) throw error;

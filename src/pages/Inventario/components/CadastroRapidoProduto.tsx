@@ -99,7 +99,7 @@ export default function CadastroRapidoProduto({ inventarioId, codigoInicial, onS
           </form>
         </div>
       </ModalTelaCheia>
-      {camera && <BarcodeScannerModal onScanSuccess={setCodigo} onFechar={() => setCamera(false)} />}
+      {camera && <BarcodeScannerModal leituraRestrita onScanSuccess={setCodigo} onFechar={() => setCamera(false)} />}
     </>
   );
 }
