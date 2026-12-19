@@ -56,3 +56,10 @@ export interface ItemInventariado extends DadosContagem {
 
 export type AlteracaoItem = Pick<DadosContagem, 'id' | 'produto_id' | 'local_captura_id' | 'forma_contagem'
   | 'quantidade_informada' | 'fator_conversao' | 'lote' | 'data_validade'>;
+
+export interface PresencaInventario {
+  usuario_id: string;
+  nome: string;
+  inventario_id: string | null;
+  codigo_coleta: string | null;
+}

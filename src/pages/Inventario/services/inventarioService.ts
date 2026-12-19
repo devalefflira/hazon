@@ -1,7 +1,7 @@
 import type { ProdutoBusca } from '../../../components/SeletorProdutoScanner';
 import { supabase } from '../../../lib/supabaseClient';
 import type {
-  AlteracaoItem, EscopoInventario, InventarioAtivo, InventarioHistorico, ItemInventariado, LocalCaptura, TipoColeta
+  AlteracaoItem, EscopoInventario, InventarioAtivo, InventarioHistorico, ItemInventariado, LocalCaptura, PresencaInventario, TipoColeta
 } from '../types/inventario';
 import { normalizarChaveEscopo } from '../utils/escopoInventario';
 
@@ -156,13 +156,27 @@ export const inventarioService = {
     return itens;
   },
 
+  async obterColeta(id: string): Promise<InventarioAtivo> {
+    const { data, error } = await supabase.from('inventarios').select(CAMPOS_COLETA).eq('id', id).single();
+    if (error) throw error;
+    return data as unknown as InventarioAtivo;
+  },
+
+  async registrarPresenca(sessao: string, inventario: string | null, sair = false): Promise<PresencaInventario[]> {
+    const { data, error } = await supabase.rpc('inventario_presenca', {
+      p_sessao: sessao, p_inventario: inventario, p_sair: sair
+    });
+    if (error) throw error;
+    return data ?? [];
+  },
+
   async gravarContagem(
-    coleta: InventarioAtivo, acao: 'pausar' | 'salvar' | 'cancelar',
-    alteracoes: AlteracaoItem[] = [], removidos: string[] = []
+    coleta: InventarioAtivo, acao: 'auto' | 'pausar' | 'finalizar', sessao: string,
+    edicaoFinalizada: boolean, alteracoes: AlteracaoItem[], removidos: string[]
   ) {
-    const { error } = await supabase.rpc('inventario_gravar_contagem', {
+    const { error } = await supabase.rpc('inventario_sincronizar_contagem', {
       p_inventario: coleta.id, p_versao: coleta.versao_contagem, p_acao: acao,
-      p_itens: alteracoes, p_removidos: removidos
+      p_itens: alteracoes, p_removidos: removidos, p_sessao: sessao, p_edicao_finalizada: edicaoFinalizada
     });
     if (error) throw error;
   },

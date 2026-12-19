@@ -1,17 +1,20 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Calculator, MapPin, Pause, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Calculator, Check, MapPin, Pause, Pencil, Plus, Trash2 } from 'lucide-react';
 import { SeletorProdutoScanner } from '../../../components/SeletorProdutoScanner';
 import type { ProdutoBusca } from '../../../components/SeletorProdutoScanner';
 import { PageHeader } from '../../../components/ui/PageHeader';
 import { BarcodeScannerModal } from '../../RupturaGondola/components/BarcodeScannerModal';
 import { inventarioService } from '../services/inventarioService';
 import { FORMAS_CONTAGEM } from '../types/inventario';
-import type { EscopoInventario, FormaContagem, InventarioAtivo, ItemInventariado, LocalCaptura } from '../types/inventario';
+import type { EscopoInventario, FormaContagem, InventarioAtivo, ItemInventariado, LocalCaptura, PresencaInventario } from '../types/inventario';
 import {
   converterQuantidade, custoDoItem, custoUnitario, dataBrasileira, descreverQuantidades,
   lerQuantidade, mensagemErro, mesmoRegistro, numeroColeta, resumirItens, valorEstoque
 } from '../utils/contagemInventario';
 import { descreverEscopo, validarProdutoNoEscopo } from '../utils/escopoInventario';
+import { aplicarMudancas, compararContagens, conciliarContagens, contagensIguais, dadosDaAlteracao } from '../utils/sincronizacaoInventario';
+import type { MudancasColeta } from '../utils/sincronizacaoInventario';
+import OperadoresOnline from './OperadoresOnline';
 import CadastroRapidoProduto from './CadastroRapidoProduto';
 import CalculadoraContagem from './CalculadoraContagem';
 
@@ -23,8 +26,11 @@ interface Props {
   escopo: EscopoInventario | null;
   empresa: string;
   somenteConsulta: boolean;
+  sessao: string;
+  usuarioId: string;
+  online: PresencaInventario[] | null;
   onEditar: () => void;
-  onFechar: () => void;
+  onFechar: (destino?: 'andamento' | 'pausadas' | 'finalizadas') => void;
 }
 
 const botao = 'min-h-12 rounded-xl px-3 py-2 text-sm font-bold active:scale-95 transition-all disabled:opacity-50';
@@ -50,28 +56,39 @@ function DadosProduto({ produto }: { produto: ProdutoBusca }) {
   );
 }
 
+function recuperarRascunho(
+  chave: string, itens: ItemInventariado[], versao: number, somenteConsulta: boolean
+) {
+  const inicial = { itens, base: itens, versao: versao as number | null };
+  if (somenteConsulta) return inicial;
+  try {
+    const salvo = sessionStorage.getItem(chave);
+    if (!salvo) return inicial;
+    const rascunho = JSON.parse(salvo) as MudancasColeta & { versao: number | null; originais?: ItemInventariado[] };
+    if (!rascunho.originais && rascunho.versao !== versao) return inicial;
+    const idsPendentes = new Set([...rascunho.alterados.map(item => item.id), ...rascunho.removidos]);
+    const idsOriginais = new Set(rascunho.originais?.map(item => item.id));
+    const base = rascunho.originais ? aplicarMudancas(itens, {
+      alterados: rascunho.originais,
+      removidos: itens.filter(item => idsPendentes.has(item.id) && !idsOriginais.has(item.id)).map(item => item.id)
+    }) : itens;
+
+    return { itens: aplicarMudancas(base, rascunho), base, versao: rascunho.originais ? null : versao };
+  } catch {
+    return inicial;
+  }
+}
+
+type AcaoContagem = 'auto' | 'pausar' | 'finalizar';
+
 export default function CapturaItem({
-  coleta, itensIniciais, locais, localPadrao, escopo, empresa, somenteConsulta, onEditar, onFechar
+  coleta, itensIniciais, locais, localPadrao, escopo, empresa, somenteConsulta, sessao, usuarioId, online, onEditar, onFechar
 }: Props) {
   const chaveRascunho = `hazon:inventario:${coleta.id}`;
-  const [itens, setItens] = useState(() => {
-    if (somenteConsulta) return itensIniciais;
-    try {
-      const rascunho = sessionStorage.getItem(chaveRascunho);
-      if (!rascunho) return itensIniciais;
-      const pendente = JSON.parse(rascunho) as { versao: number; alterados: ItemInventariado[]; removidos: string[] };
-      if (pendente.versao !== coleta.versao_contagem) return itensIniciais;
-      const alterados = new Map(pendente.alterados.map(item => [item.id, item]));
-      const originais = new Set(itensIniciais.map(item => item.id));
-      const removidos = new Set(pendente.removidos);
-      return [
-        ...itensIniciais.filter(item => !removidos.has(item.id)).map(item => alterados.get(item.id) ?? item),
-        ...pendente.alterados.filter(item => !originais.has(item.id))
-      ];
-    } catch {
-      return itensIniciais;
-    }
-  });
+  const [contagem, setContagem] = useState(() => recuperarRascunho(chaveRascunho, itensIniciais, coleta.versao_contagem, somenteConsulta));
+  const { itens } = contagem;
+  const setItens = (atualizar: (itensAtuais: ItemInventariado[]) => ItemInventariado[]) =>
+    setContagem(atual => ({ ...atual, itens: atualizar(atual.itens) }));
   const [produto, setProduto] = useState<ProdutoBusca | null>(null);
   const [camera, setCamera] = useState(false);
   const [leitura, setLeitura] = useState<Leitura | null>(null);
@@ -86,7 +103,12 @@ export default function CapturaItem({
   const [lote, setLote] = useState('');
   const [validade, setValidade] = useState('');
   const [duplicado, setDuplicado] = useState<{ novo: ItemInventariado; anteriores: ItemInventariado[] } | null>(null);
-  const [salvando, setSalvando] = useState(false);
+  const [salvando, setSalvando] = useState<AcaoContagem | null>(null);
+  const [ultimoSalvamento, setUltimoSalvamento] = useState<number>();
+  const [erroSincronizacao, setErroSincronizacao] = useState('');
+  const [conflitos, setConflitos] = useState<string[]>([]);
+  const [encerradaRemota, setEncerradaRemota] = useState(false);
+  const sincronizando = useRef(false);
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState('');
   const [buscaItens, setBuscaItens] = useState('');
@@ -96,14 +118,7 @@ export default function CapturaItem({
   const consultaCamera = useRef<AbortController | null>(null);
   const campoQuantidade = useRef<HTMLInputElement>(null);
   const quantidadeId = useId();
-  const alterados = useMemo(() => {
-    const originais = new Map(itensIniciais.map(item => [item.id, item]));
-    return itens.filter(item => originais.get(item.id) !== item);
-  }, [itens, itensIniciais]);
-  const removidos = useMemo(() => {
-    const atuais = new Set(itens.map(item => item.id));
-    return itensIniciais.filter(item => !atuais.has(item.id)).map(item => item.id);
-  }, [itens, itensIniciais]);
+  const { alterados, removidos } = useMemo(() => compararContagens(contagem.base, itens), [contagem.base, itens]);
   const haAlteracoes = Boolean(alterados.length || removidos.length || produto);
   const finalizada = coleta.status === 'Finalizado';
   const resumo = useMemo(() => resumirItens(itens), [itens]);
@@ -143,12 +158,15 @@ export default function CapturaItem({
     if (somenteConsulta) return;
     try {
       if (alterados.length || removidos.length) {
-        sessionStorage.setItem(chaveRascunho, JSON.stringify({ versao: coleta.versao_contagem, alterados, removidos }));
+        const ids = new Set([...alterados.map(item => item.id), ...removidos]);
+        sessionStorage.setItem(chaveRascunho, JSON.stringify({
+          versao: contagem.versao, alterados, removidos, originais: contagem.base.filter(item => ids.has(item.id))
+        }));
       } else sessionStorage.removeItem(chaveRascunho);
     } catch {
       // A coleta continua disponível em memória quando o navegador bloqueia o armazenamento.
     }
-  }, [alterados, chaveRascunho, coleta.versao_contagem, removidos, somenteConsulta]);
+  }, [alterados, chaveRascunho, contagem, removidos, somenteConsulta]);
 
   useEffect(() => {
     if (!haAlteracoes) return;
@@ -242,6 +260,11 @@ export default function CapturaItem({
   }
 
   function prepararItem() {
+    if (sincronizando.current) return;
+    if (editando && !contagensIguais(editando, itens.find(item => item.id === editando.id))) {
+      setErro('Este item foi alterado em outra sessão. Feche o formulário e reabra o item para editar a contagem atual.');
+      return;
+    }
     if (!produto || base === null || !localId) {
       setErro('Confira o produto, o local, a quantidade e o fator de conversão.');
       return;
@@ -262,8 +285,14 @@ export default function CapturaItem({
   }
 
   function resolverDuplicidade(acao: 'somar' | 'substituir') {
+    if (sincronizando.current) return;
     if (!duplicado) return;
     const { novo, anteriores } = duplicado;
+    if (anteriores.some(item => !contagensIguais(item, itens.find(atual => atual.id === item.id)))) {
+      setDuplicado(null);
+      setErro('A contagem anterior mudou em outra sessão. Revise o item e tente adicionar novamente.');
+      return;
+    }
     const [principal] = anteriores;
     const manterEditado = editando?.id === novo.id;
     const manter = manterEditado ? novo : principal;
@@ -290,6 +319,7 @@ export default function CapturaItem({
   }
 
   function removerItem(item: ItemInventariado) {
+    if (sincronizando.current) return;
     if (!window.confirm(`Remover a contagem de ${item.produtos?.descricao ?? 'este item'}?`)) return;
     if (editando?.id === item.id) limparFormulario();
     setDuplicado(null);
@@ -297,45 +327,108 @@ export default function CapturaItem({
     setAviso('Item removido da coleta.');
   }
 
-  function fechar() {
+  function fechar(destino: 'andamento' | 'pausadas' | 'finalizadas') {
     try {
       sessionStorage.removeItem(chaveRascunho);
     } catch {
       // O fechamento também funciona sem armazenamento na sessão.
     }
-    onFechar();
+    onFechar(destino);
   }
 
-  async function concluir(acao: 'pausar' | 'salvar' | 'cancelar') {
-    setErro('');
-    if (acao === 'cancelar') {
-      const mensagem = finalizada
-        ? 'Descartar as alterações e voltar ao histórico?'
-        : 'Cancelar a coleta? Os itens desta coleta também serão removidos.';
-      if (!window.confirm(mensagem)) return;
-      if (finalizada) {
-        fechar();
-        return;
-      }
-    } else if (produto || duplicado) {
-      setErro('Adicione o item em preenchimento ou limpe o formulário antes de continuar.');
+  async function sincronizar(acao: AcaoContagem, manterServidor = false) {
+    if (sincronizando.current) return;
+    if (acao !== 'auto' && (produto || duplicado)) {
+      setErro('Adicione o item em preenchimento ou feche o formulário antes de continuar.');
       return;
     }
-
-    setSalvando(true);
+    sincronizando.current = true;
+    setSalvando(acao);
     try {
-      await inventarioService.gravarContagem(coleta, acao, alterados.map(item => ({
-        id: item.id, produto_id: item.produto_id, local_captura_id: item.local_captura_id,
-        forma_contagem: item.forma_contagem, quantidade_informada: item.quantidade_informada,
-        fator_conversao: item.fator_conversao, lote: item.lote, data_validade: item.data_validade
-      })), removidos);
-      fechar();
+      for (let tentativa = 0; tentativa < 2; tentativa++) {
+        const remota = await inventarioService.obterColeta(coleta.id);
+        if ((remota.status === 'Finalizado') !== finalizada) {
+          setEncerradaRemota(true);
+          setErro('Esta coleta foi finalizada em outra sessão. As alterações pendentes ficam nesta aba.');
+          return;
+        }
+        const baseRemota = remota.versao_contagem === contagem.versao
+          ? contagem.base : await inventarioService.listarItensDoInventario(coleta.id);
+        const mudancas = conciliarContagens(contagem.base, baseRemota, { alterados, removidos });
+        const linhasConflitantes = manterServidor ? new Set<string>() : mudancas.conflitos;
+        setConflitos([...linhasConflitantes].map(id =>
+          itens.find(item => item.id === id)?.produtos?.descricao ??
+          contagem.base.find(item => item.id === id)?.produtos?.descricao ?? 'Item sem descrição'
+        ));
+        if (linhasConflitantes.size && acao !== 'auto') return;
+
+        const delta = {
+          alterados: mudancas.alterados.filter(item => !mudancas.conflitos.has(item.id)),
+          removidos: mudancas.removidos.filter(id => !mudancas.conflitos.has(id)),
+        };
+        if (finalizada && acao === 'auto') {
+          setContagem({ base: baseRemota, itens: aplicarMudancas(baseRemota, delta), versao: remota.versao_contagem });
+          return;
+        }
+        const precisaGravar = acao !== 'auto' || delta.alterados.length > 0 || delta.removidos.length > 0;
+        if (precisaGravar) {
+          try {
+            await inventarioService.gravarContagem(remota, acao, sessao, finalizada, delta.alterados.map(dadosDaAlteracao), delta.removidos);
+            setUltimoSalvamento(Date.now());
+          } catch (falha) {
+            if (tentativa === 0 && falha && typeof falha === 'object' && 'code' in falha && falha.code === '40001') continue;
+            throw falha;
+          }
+        }
+
+        setErroSincronizacao('');
+        if (acao === 'auto') {
+          const baseGravada = aplicarMudancas(baseRemota, delta);
+          const baseLocal = linhasConflitantes.size ? aplicarMudancas(baseGravada, {
+            alterados: contagem.base.filter(item => linhasConflitantes.has(item.id)),
+            removidos: baseGravada.filter(item => linhasConflitantes.has(item.id) &&
+              !contagem.base.some(original => original.id === item.id)).map(item => item.id),
+          }) : baseGravada;
+          setContagem({
+            itens: aplicarMudancas(baseLocal, {
+              alterados: mudancas.alterados.filter(item => linhasConflitantes.has(item.id)),
+              removidos: mudancas.removidos.filter(id => linhasConflitantes.has(id)),
+            }),
+            base: baseLocal,
+            versao: precisaGravar || linhasConflitantes.size ? null : remota.versao_contagem,
+          });
+        } else {
+          const outrosOperadores = online?.some(p => p.inventario_id === coleta.id && p.usuario_id !== usuarioId);
+          fechar(acao === 'finalizar' || finalizada ? 'finalizadas' : outrosOperadores ? 'andamento' : 'pausadas');
+        }
+        return;
+      }
     } catch (falha) {
-      setErro(mensagemErro(falha));
-      topo.current?.scrollIntoView({ block: 'start' });
+      if (acao === 'auto') setErroSincronizacao(`Falha na sincronização. O rascunho continua nesta aba. ${mensagemErro(falha)}`);
+      else {
+        setErro(mensagemErro(falha));
+        topo.current?.scrollIntoView({ block: 'start' });
+      }
     } finally {
-      setSalvando(false);
+      sincronizando.current = false;
+      setSalvando(null);
     }
+  }
+
+  const sincronizarNoIntervalo = useEffectEvent(() => {
+    if (!encerradaRemota) void sincronizar('auto');
+  });
+
+  useEffect(() => {
+    if (somenteConsulta || finalizada) return;
+    const timer = window.setInterval(sincronizarNoIntervalo, 30000);
+    return () => window.clearInterval(timer);
+  }, [somenteConsulta, finalizada]);
+
+  function concluir(acao: 'pausar' | 'finalizar') {
+    setErro('');
+    if (acao === 'finalizar' && !finalizada && !window.confirm('Finalizar esta coleta? Confira se todos os operadores encerraram a contagem.')) return;
+    void sincronizar(acao);
   }
 
   return (
@@ -343,8 +436,8 @@ export default function CapturaItem({
       <header ref={topo} className="sticky top-0 z-30 border-b border-slate-200 bg-white shadow-sm pt-[env(safe-area-inset-top)]">
         <div className="mx-auto max-w-7xl px-3 py-2 sm:px-6 sm:py-3">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <button type="button" aria-label="Voltar ao histórico" disabled={salvando}
-              onClick={() => somenteConsulta ? onFechar() : void concluir('pausar')} className={neutro}>
+            <button type="button" aria-label="Voltar ao histórico" disabled={!!salvando}
+              onClick={() => somenteConsulta || encerradaRemota ? onFechar(finalizada || encerradaRemota ? 'finalizadas' : undefined) : concluir('pausar')} className={neutro}>
               <ArrowLeft size={20} />
             </button>
             <div className="min-w-0 flex-1">
@@ -356,15 +449,12 @@ export default function CapturaItem({
             {somenteConsulta ? (
               <button type="button" onClick={onEditar} className={primario}>Editar coleta</button>
             ) : (
-              <div className="grid w-full grid-cols-3 gap-2 sm:w-auto">
-                <button type="button" className={perigo} disabled={salvando} onClick={() => void concluir('cancelar')}>
-                  <span className="flex items-center justify-center gap-1.5"><X size={16} /> Cancelar</span>
+              <div className="grid w-full grid-cols-2 gap-2 sm:w-auto">
+                <button type="button" className={neutro} disabled={!!salvando || encerradaRemota} onClick={() => concluir('pausar')}>
+                  <span className="flex items-center justify-center gap-1.5"><Pause size={16} /> {finalizada ? 'Pausar edição' : 'Pausar'}</span>
                 </button>
-                <button type="button" className={neutro} disabled={salvando} onClick={() => void concluir('pausar')}>
-                  <span className="flex items-center justify-center gap-1.5"><Pause size={16} /> Pausar</span>
-                </button>
-                <button type="button" className={primario} disabled={salvando || !itens.length} onClick={() => void concluir('salvar')}>
-                  <span className="flex items-center justify-center gap-1.5"><Save size={16} /> {salvando ? 'Gravando' : 'Salvar'}</span>
+                <button type="button" className={primario} disabled={!!salvando || encerradaRemota || !itens.length} onClick={() => concluir('finalizar')}>
+                  <span className="flex items-center justify-center gap-1.5"><Check size={16} /> {salvando === 'finalizar' ? 'Finalizando…' : finalizada ? 'Concluir edição' : 'Finalizar'}</span>
                 </button>
               </div>
             )}
@@ -380,12 +470,32 @@ export default function CapturaItem({
             </div>
             {resumo.semCusto > 0 && <p className="col-span-2 text-xs font-semibold text-amber-900">{resumo.semCusto} linha(s) sem custo cadastrado.</p>}
           </div>
+          {!somenteConsulta && !finalizada && (
+            <p role="status" className="mt-2 text-xs font-medium text-slate-700">
+              {salvando === 'auto' ? 'Sincronizando a contagem…' : ultimoSalvamento
+                ? `Último salvamento às ${new Date(ultimoSalvamento).toLocaleTimeString('pt-BR')}`
+                : 'Salvamento automático a cada 30 segundos'}
+              {salvando !== 'auto' && !encerradaRemota && (alterados.length > 0 || removidos.length > 0) && ' · Alterações pendentes'}
+            </p>
+          )}
+          {conflitos.length > 0 && <div role="alert" className="mt-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
+            <p>Contagens alteradas por outra sessão. Suas alterações nessas linhas ainda não foram gravadas.</p>
+            <p className="font-semibold">{conflitos.join(', ')}</p>
+            <button type="button" className={neutro} disabled={!!salvando || encerradaRemota} onClick={() => {
+              if (window.confirm('Manter a versão do servidor nas linhas em conflito? As outras alterações serão preservadas.')) {
+                setErro('');
+                void sincronizar('auto', true);
+              }
+            }}>Manter linhas atualizadas</button>
+          </div>}
+          {erroSincronizacao && !encerradaRemota && <p role="alert" className="mt-2 text-sm text-amber-900">{erroSincronizacao}</p>}
           {erro && !modalAberto && <p role="alert" className="mt-2 rounded-xl bg-red-50 p-2 text-sm font-semibold text-red-800">{erro}</p>}
         </div>
       </header>
 
       <div className="mx-auto grid max-w-7xl gap-4 px-3 py-4 pb-10 sm:px-6 lg:grid-cols-[minmax(20rem,25rem)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-4">
+          <OperadoresOnline online={online} />
           <section className={painel}>
             <p className="text-sm font-bold">{escopo ? 'Departamentalizada' : 'Geral'}</p>
             <p className="break-words text-sm text-slate-700">{escopo ? descreverEscopo(escopo) : 'Todos os departamentos'}</p>
@@ -398,7 +508,7 @@ export default function CapturaItem({
             )}
           </section>
 
-          {!somenteConsulta && (
+          {!somenteConsulta && !encerradaRemota && (
             <section className={painel} aria-label="Contar produto">
               <SeletorProdutoScanner
                 onSelecionarProduto={selecionarProduto}
@@ -450,7 +560,7 @@ export default function CapturaItem({
               return (
                 <li key={item.id} className="grid min-w-0 gap-1 py-2">
                   {!somenteConsulta && item.produtos ? (
-                    <button type="button" disabled={salvando} onClick={() => editarItem(item)}
+                    <button type="button" disabled={!!salvando || encerradaRemota} onClick={() => editarItem(item)}
                       aria-label={`Editar ${item.produtos.descricao}`}
                       className="relative min-w-0 space-y-1 rounded-xl px-2 py-2 pr-10 text-left hover:bg-teal-50 focus-visible:outline-2 focus-visible:outline-teal-700">
                       {detalhes}
@@ -458,7 +568,7 @@ export default function CapturaItem({
                     </button>
                   ) : <div className="min-w-0 space-y-1 px-2 py-2">{detalhes}</div>}
                   {!somenteConsulta && (
-                    <button type="button" className={`${perigo} flex w-fit items-center gap-2`} disabled={salvando}
+                    <button type="button" className={`${perigo} flex w-fit items-center gap-2`} disabled={!!salvando || encerradaRemota}
                       onClick={() => removerItem(item)}><Trash2 size={16} /> Remover</button>
                   )}
                 </li>
@@ -516,7 +626,7 @@ export default function CapturaItem({
             )}
             {produto && (
               <form className={painel} onSubmit={evento => { evento.preventDefault(); prepararItem(); }}>
-                <fieldset disabled={salvando} className="min-w-0 space-y-4">
+                <fieldset disabled={encerradaRemota || salvando === 'finalizar' || salvando === 'pausar'} className="min-w-0 space-y-4">
                   <div className="rounded-xl border border-teal-200 bg-teal-50 p-3">
                     <DadosProduto produto={produto} />
                     <p className="text-sm text-slate-700">Custo unitário <strong>{custoSelecionado == null ? 'Sem custo' : custoUnitario.format(custoSelecionado)}</strong></p>
@@ -582,14 +692,14 @@ export default function CapturaItem({
                       <p className="mt-1 text-sm">Contagem anterior {numeroColeta.format(duplicado.anteriores.reduce((soma, item) => soma + item.quantidade_contabilizada, 0))} · Nova {numeroColeta.format(duplicado.novo.quantidade_contabilizada)} {produto.unidade || 'UN'}</p>
                       <div className="mt-3 flex flex-wrap gap-2">
                         <button type="button" className={neutro} onClick={() => setDuplicado(null)}>Voltar</button>
-                        <button type="button" className={neutro} onClick={() => resolverDuplicidade('substituir')}>Substituir</button>
-                        <button type="button" className={primario} onClick={() => resolverDuplicidade('somar')}>Somar</button>
+                        <button type="button" className={neutro} disabled={!!salvando} onClick={() => resolverDuplicidade('substituir')}>Substituir</button>
+                        <button type="button" className={primario} disabled={!!salvando} onClick={() => resolverDuplicidade('somar')}>Somar</button>
                       </div>
                     </section>
                   )}
                   <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={fecharModal} className={neutro}>Cancelar</button>
-                    <button disabled={base === null || !localId || !!duplicado} type="submit" className={`${primario} flex flex-1 items-center justify-center gap-2`}>
+                    <button disabled={!!salvando || encerradaRemota || base === null || !localId || !!duplicado} type="submit" className={`${primario} flex flex-1 items-center justify-center gap-2`}>
                       <Plus size={18} /> {editando ? 'Aplicar edição' : 'Adicionar item'}
                     </button>
                   </div>

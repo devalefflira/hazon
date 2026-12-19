@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowLeft, ClipboardList, FileDown, Layers, MapPin, Plus, Trash2 } from 'lucide-react';
 import { SegmentedTabs } from '../../components/ui/SegmentedTabs';
 import { useSessao } from '../../lib/sessao/useSessao';
 import CapturaItem from './components/CapturaItem';
+import OperadoresOnline from './components/OperadoresOnline';
 import RelatoriosInventario from './components/RelatoriosInventario';
 import SelecionarEscopo from './components/SelecionarEscopo';
 import { inventarioService } from './services/inventarioService';
+import { usePresencaInventario } from './services/usePresencaInventario';
 import type {
   EscopoInventario, InventarioAtivo, InventarioHistorico, ItemInventariado, LocalCaptura, TipoColeta
 } from './types/inventario';
@@ -18,6 +20,7 @@ interface InventarioProps {
 }
 
 type Aba = 'historico' | 'relatorios';
+type AbaColetas = 'andamento' | 'pausadas' | 'finalizadas';
 type Etapa = Aba | 'local' | 'tipo' | 'escopo' | 'coleta';
 
 const botao = 'min-h-12 rounded-xl px-4 text-sm font-bold active:scale-95 transition-all disabled:opacity-50';
@@ -33,6 +36,7 @@ function escopoDaColeta(coleta: InventarioAtivo): EscopoInventario | null {
 
 export default function Inventario({ onVoltarParaHome, usuarioLogado }: InventarioProps) {
   const { empresaAtiva } = useSessao();
+  const [abaColetas, setAbaColetas] = useState<AbaColetas>('andamento');
   const [etapa, setEtapa] = useState<Etapa>('historico');
   const [historico, setHistorico] = useState<InventarioHistorico[]>([]);
   const [locais, setLocais] = useState<LocalCaptura[]>([]);
@@ -44,32 +48,60 @@ export default function Inventario({ onVoltarParaHome, usuarioLogado }: Inventar
   const [filtroLocal, setFiltroLocal] = useState('');
   const [selecionados, setSelecionados] = useState<string[]>([]);
   const [carregando, setCarregando] = useState(true);
+  const [revisaoHistorico, setRevisaoHistorico] = useState(0);
   const [exportando, setExportando] = useState(false);
   const [excluindo, setExcluindo] = useState<string | null>(null);
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState('');
 
-  const carregarHistorico = useCallback(async () => {
+  function carregarHistorico() {
     setCarregando(true);
     setErro('');
-    try {
-      const [coletas, locaisDisponiveis] = await Promise.all([
-        inventarioService.listarInventarios(), inventarioService.listarLocaisCaptura()
-      ]);
-      setHistorico(coletas);
-      setLocais(locaisDisponiveis);
-      setSelecionados(ids => ids.filter(id => coletas.some(inv => inv.id === id && inv.status === 'Finalizado')));
-    } catch (falha) {
-      setErro(mensagemErro(falha));
-    } finally {
-      setCarregando(false);
-    }
-  }, []);
+    setRevisaoHistorico(revisao => revisao + 1);
+  }
 
   const usuarioId = usuarioLogado?.id;
   useEffect(() => {
-    if (usuarioId) void carregarHistorico();
-  }, [usuarioId, carregarHistorico]);
+    if (!usuarioId) return;
+    let ativo = true;
+    void Promise.all([inventarioService.listarInventarios(), inventarioService.listarLocaisCaptura()])
+      .then(([coletas, locaisDisponiveis]) => {
+        if (!ativo) return;
+        setHistorico(coletas);
+        setLocais(locaisDisponiveis);
+        setSelecionados(ids => ids.filter(id => coletas.some(inv => inv.id === id && inv.status === 'Finalizado')));
+      }).catch(falha => {
+        if (ativo) setErro(mensagemErro(falha));
+      }).finally(() => {
+        if (ativo) setCarregando(false);
+      });
+    return () => { ativo = false; };
+  }, [usuarioId, revisaoHistorico]);
+
+  const editandoColeta = etapa === 'coleta' && !somenteConsulta && coleta?.status !== 'Finalizado' ? coleta?.id ?? null : null;
+  const { sessao, online } = usePresencaInventario(empresaAtiva?.id, editandoColeta);
+
+  useEffect(() => {
+    if (!usuarioId || (etapa !== 'historico' && etapa !== 'relatorios')) return;
+    let ativo = true;
+    let consultando = false;
+    const timer = window.setInterval(async () => {
+      if (consultando) return;
+      consultando = true;
+      try {
+        const coletas = await inventarioService.listarInventarios();
+        if (ativo) setHistorico(coletas);
+      } catch {
+        // Preserva os cards da última consulta até a próxima atualização.
+      } finally {
+        consultando = false;
+      }
+    }, 30000);
+    return () => {
+      ativo = false;
+      window.clearInterval(timer);
+    };
+  }, [usuarioId, etapa]);
 
   function iniciarColeta() {
     setErro('');
@@ -101,15 +133,17 @@ export default function Inventario({ onVoltarParaHome, usuarioLogado }: Inventar
     setAviso('');
     setCarregando(true);
     try {
-      const linhas = await inventarioService.listarItensDoInventario(inv.id);
-      const padrao = inv.local_padrao_id ?? linhas[0]?.local_captura_id ?? '';
-      setColeta(inv);
+      const atual = await inventarioService.obterColeta(inv.id);
+      const linhas = await inventarioService.listarItensDoInventario(atual.id);
+      const padrao = atual.local_padrao_id ?? linhas[0]?.local_captura_id ?? '';
+      setColeta(atual);
       setLocalId(padrao);
       setItens(linhas);
-      setSomenteConsulta(inv.status === 'Finalizado' && !editar);
-      if (inv.status !== 'Finalizado' && !inv.tipo_coleta && !escopoDaColeta(inv)) {
+      const editarFinalizada = editar && inv.status === 'Finalizado';
+      setSomenteConsulta(atual.status === 'Finalizado' && !editarFinalizada);
+      if (atual.status !== 'Finalizado' && !atual.tipo_coleta && !escopoDaColeta(atual)) {
         setEtapa(padrao ? 'tipo' : 'local');
-      } else if ((editar || inv.status !== 'Finalizado') && !padrao) {
+      } else if ((editarFinalizada || atual.status !== 'Finalizado') && !padrao) {
         setEtapa('local');
       } else {
         setEtapa('coleta');
@@ -121,11 +155,12 @@ export default function Inventario({ onVoltarParaHome, usuarioLogado }: Inventar
     }
   }
 
-  function fecharColeta() {
+  function fecharColeta(destino?: AbaColetas) {
+    if (destino) setAbaColetas(destino);
     setColeta(undefined);
     setItens([]);
     setEtapa('historico');
-    void carregarHistorico();
+    carregarHistorico();
   }
 
   function voltar() {
@@ -168,7 +203,7 @@ export default function Inventario({ onVoltarParaHome, usuarioLogado }: Inventar
       setAviso(`Coleta ${inv.codigo_customizado} excluída.`);
     } catch (falha) {
       if (falha && typeof falha === 'object' && 'code' in falha) {
-        if (falha.code === '40001' || falha.code === 'P0002') await carregarHistorico();
+        if (falha.code === '40001' || falha.code === 'P0002') carregarHistorico();
       }
       setErro(mensagemErro(falha));
     } finally {
@@ -180,12 +215,18 @@ export default function Inventario({ onVoltarParaHome, usuarioLogado }: Inventar
     return (
       <CapturaItem key={`${coleta.id}:${somenteConsulta ? 'consulta' : 'contagem'}`} coleta={coleta} itensIniciais={itens} locais={locais}
         localPadrao={localId} escopo={escopoDaColeta(coleta)} empresa={empresaAtiva.nome_fantasia}
-        somenteConsulta={somenteConsulta} onEditar={() => setSomenteConsulta(false)} onFechar={fecharColeta} />
+        sessao={sessao} online={online} usuarioId={usuarioId ?? ''} somenteConsulta={somenteConsulta} onEditar={() => setSomenteConsulta(false)} onFechar={fecharColeta} />
     );
   }
 
   const abaAtiva = etapa === 'historico' || etapa === 'relatorios' ? etapa : null;
-  const visiveis = historico.filter(inv =>
+  const coletasOnline = new Set(online?.map(p => p.inventario_id));
+  const abaDaColeta = (inv: InventarioHistorico): AbaColetas => inv.status === 'Finalizado' ? 'finalizadas'
+    : online === null || coletasOnline.has(inv.id) ? 'andamento' : 'pausadas';
+  const emAndamento = historico.filter(inv => abaDaColeta(inv) === 'andamento').length;
+  const pausadas = historico.filter(inv => abaDaColeta(inv) === 'pausadas').length;
+  const finalizadas = historico.filter(inv => inv.status === 'Finalizado').length;
+  const visiveis = historico.filter(inv => abaDaColeta(inv) === abaColetas &&
     (inv.usuarios?.nome ?? '').toLocaleLowerCase('pt-BR').includes(filtroOperador.trim().toLocaleLowerCase('pt-BR'))
     && (!filtroLocal || inv.local_padrao_id === filtroLocal || inv.inventario_itens.some(item => item.local_captura_id === filtroLocal))
   );
@@ -210,6 +251,7 @@ export default function Inventario({ onVoltarParaHome, usuarioLogado }: Inventar
             onChange={aba => { if (!excluindo && !exportando) setEtapa(aba); }}
           />
         )}
+        {abaAtiva && <OperadoresOnline online={online} />}
         {erro && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-800">{erro}</p>}
         {aviso && <p role="status" className="rounded-xl bg-teal-50 p-3 text-sm font-semibold text-teal-900">{aviso}</p>}
         {carregando ? (
@@ -221,6 +263,15 @@ export default function Inventario({ onVoltarParaHome, usuarioLogado }: Inventar
             <button type="button" onClick={iniciarColeta} disabled={!!excluindo} className={`${primario} flex w-full items-center justify-center gap-2 sm:w-auto`}>
               <Plus size={20} /> Iniciar uma Nova Coleta
             </button>
+            <SegmentedTabs<AbaColetas>
+              opcoes={[
+                { id: 'andamento', label: 'Em andamento', contador: emAndamento },
+                { id: 'pausadas', label: 'Pausadas', contador: pausadas },
+                { id: 'finalizadas', label: 'Finalizadas', contador: finalizadas },
+              ]}
+              valor={abaColetas}
+              onChange={setAbaColetas}
+            />
             <div className="grid gap-3 rounded-2xl bg-slate-100 p-3 sm:grid-cols-2">
               <label className="text-sm font-semibold">Operador
                 <input type="search" value={filtroOperador} onChange={evento => setFiltroOperador(evento.target.value)}
@@ -245,11 +296,15 @@ export default function Inventario({ onVoltarParaHome, usuarioLogado }: Inventar
               </div>}
             </div>
             {exportando && <p role="status" className="text-sm font-semibold text-teal-800">Gerando relatório…</p>}
-            {erro && !historico.length && <button type="button" onClick={() => void carregarHistorico()} className={neutro}>Tentar novamente</button>}
+            {erro && !historico.length && <button type="button" onClick={() => carregarHistorico()} className={neutro}>Tentar novamente</button>}
             {visiveis.length === 0 && <p className="py-4 text-sm text-slate-600">Nenhuma coleta encontrada.</p>}
             <div className="grid gap-3 xl:grid-cols-2">
               {visiveis.map(inv => {
                 const finalizada = inv.status === 'Finalizado';
+                const andamento = abaDaColeta(inv) === 'andamento';
+                const semPresenca = !finalizada && online === null;
+                const status = finalizada ? 'Finalizada' : semPresenca ? 'Presença indisponível' : andamento ? 'Online' : 'Pausada';
+                const cor = finalizada ? 'bg-blue-600' : semPresenca ? 'bg-slate-400' : andamento ? 'bg-emerald-600' : 'bg-amber-500';
                 const idsLocais = new Set(inv.inventario_itens.map(item => item.local_captura_id));
                 if (idsLocais.size === 0 && inv.local_padrao_id) idsLocais.add(inv.local_padrao_id);
                 const nomes = locais.filter(local => idsLocais.has(local.id)).map(local => local.nome);
@@ -258,7 +313,9 @@ export default function Inventario({ onVoltarParaHome, usuarioLogado }: Inventar
                   <article key={inv.id} className="min-w-0 space-y-2.5 rounded-2xl border border-slate-200 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="font-black">{inv.codigo_customizado}</h3>
-                      <span className="rounded-lg bg-teal-50 px-2 py-1 text-xs font-bold text-teal-900">{finalizada ? 'Finalizada' : 'Em andamento'}</span>
+                      <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-2 py-1 text-xs font-bold text-slate-800">
+                        <span aria-hidden="true" className={`size-2 rounded-full ${cor}`} />{status}
+                      </span>
                     </div>
                     <p className="text-sm text-slate-700">{dataBrasileira(inv.data_registro)} às {horaLocal(inv.data_registro, inv.hora_registro)} · {inv.usuarios?.nome ?? 'Operador não informado'}</p>
                     <p className="break-words text-sm font-semibold">{escopo ? descreverEscopo(escopo) : inv.tipo_coleta ?? (finalizada ? 'Geral' : 'Escopo pendente')}</p>
@@ -281,8 +338,8 @@ export default function Inventario({ onVoltarParaHome, usuarioLogado }: Inventar
                             Consolidar
                           </label>
                         </>
-                      ) : <button type="button" className={primario} disabled={!!excluindo} onClick={() => void abrirColeta(inv, true)}>Continuar contagem</button>}
-                      <button type="button" className={perigo} disabled={!!excluindo || exportando}
+                      ) : <button type="button" className={primario} disabled={!!excluindo} onClick={() => void abrirColeta(inv, true)}>{andamento ? 'Entrar na contagem' : 'Retomar contagem'}</button>}
+                      <button type="button" className={perigo} disabled={!!excluindo || exportando || coletasOnline.has(inv.id)}
                         aria-label={`Excluir coleta ${inv.codigo_customizado}`} onClick={() => void excluirColeta(inv)}>
                         <Trash2 size={16} aria-hidden="true" /> {excluindo === inv.id ? 'Excluindo…' : 'Excluir coleta'}
                       </button>
