@@ -6,7 +6,7 @@ import { PageHeader } from '../../../components/ui/PageHeader';
 import { BarcodeScannerModal } from '../../RupturaGondola/components/BarcodeScannerModal';
 import { inventarioService } from '../services/inventarioService';
 import { FORMAS_CONTAGEM } from '../types/inventario';
-import type { EscopoInventario, FormaContagem, InventarioAtivo, ItemInventariado, LocalCaptura, PresencaInventario } from '../types/inventario';
+import type { ContagemAnterior, EscopoInventario, FormaContagem, InventarioAtivo, ItemInventariado, LocalCaptura, PresencaInventario } from '../types/inventario';
 import {
   converterQuantidade, custoDoItem, custoUnitario, dataBrasileira, descreverQuantidades,
   lerQuantidade, mensagemErro, mesmoRegistro, numeroColeta, resumirItens, valorEstoque
@@ -53,6 +53,29 @@ function DadosProduto({ produto }: { produto: ProdutoBusca }) {
       <span className="block text-base font-extrabold">{produto.descricao}</span>
       <span className="block text-sm text-slate-700">Cód. {produto.codprod} {produto.codbarra && `· EAN ${produto.codbarra}`} · {produto.unidade || 'UN'}</span>
     </span>
+  );
+}
+
+function AvisoContagemAnterior({ anterior, local }: { anterior: ContagemAnterior | null; local: string }) {
+  const registro = anterior?.contado_em ? new Date(anterior.contado_em) : null;
+  const timeZone = 'America/Sao_Paulo';
+  const dia = registro?.toLocaleDateString('pt-BR', { timeZone });
+  const hora = registro?.toLocaleTimeString('pt-BR', { timeZone, hour: '2-digit', minute: '2-digit' });
+
+  return (
+    <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+      <p className="font-bold">Item já inventariado neste local</p>
+      <p>{local}</p>
+      {anterior ? (
+        <p>
+          {dia ? `Em ${dia}, às ${hora}` : anterior.dia_coleta
+            ? `Coleta de ${dataBrasileira(anterior.dia_coleta)}` : 'Data da contagem indisponível'}
+          {anterior.operador ? `, por ${anterior.operador}` : ' · Operador da contagem não registrado'}
+          {` · Inventário ${anterior.codigo_coleta}`}
+          {!anterior.operador && anterior.responsavel && ` · Responsável pela coleta ${anterior.responsavel}`}
+        </p>
+      ) : <p>Já há uma linha deste produto na coleta aberta.</p>}
+    </div>
   );
 }
 
@@ -103,12 +126,17 @@ export default function CapturaItem({
   const [lote, setLote] = useState('');
   const [validade, setValidade] = useState('');
   const [duplicado, setDuplicado] = useState<{ novo: ItemInventariado; anteriores: ItemInventariado[] } | null>(null);
+  const [historicoItem, setHistoricoItem] = useState<{ chave: string; anterior: ContagemAnterior | null }>();
+  const [checandoLocal, setChecandoLocal] = useState(false);
+  const [recontagem, setRecontagem] = useState<{ novo: ItemInventariado; anterior: ContagemAnterior | null } | null>(null);
+  const consultaAdicao = useRef<AbortController | null>(null);
   const [salvando, setSalvando] = useState<AcaoContagem | null>(null);
   const [ultimoSalvamento, setUltimoSalvamento] = useState<number>();
   const [erroSincronizacao, setErroSincronizacao] = useState('');
   const [conflitos, setConflitos] = useState<string[]>([]);
   const [encerradaRemota, setEncerradaRemota] = useState(false);
   const sincronizando = useRef(false);
+  const camposBloqueados = !!duplicado || !!recontagem || checandoLocal;
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState('');
   const [buscaItens, setBuscaItens] = useState('');
@@ -138,8 +166,31 @@ export default function CapturaItem({
 
   useEffect(() => {
     window.scrollTo(0, 0);
-    return () => consultaCamera.current?.abort();
+    return () => {
+      consultaCamera.current?.abort();
+      consultaAdicao.current?.abort();
+    };
   }, []);
+
+  const precisaChecarLocal = !editando || editando.local_captura_id !== localId;
+  const produtoId = produto?.id;
+  const chaveHistorico = produtoId && localId && precisaChecarLocal ? `${produtoId}:${localId}` : null;
+  const anterior = chaveHistorico && historicoItem?.chave === chaveHistorico ? historicoItem.anterior : null;
+  const jaTemLinha = Boolean(chaveHistorico && itens.some(item => item.produto_id === produtoId && item.local_captura_id === localId));
+  const nomeLocal = locais.find(local => local.id === localId)?.nome ?? 'Local selecionado';
+
+  useEffect(() => {
+    if (!chaveHistorico || !produtoId) return;
+    const consulta = new AbortController();
+    void inventarioService.consultarContagemAnterior(produtoId, localId, consulta.signal)
+      .then(contagem => {
+        if (!consulta.signal.aborted) setHistoricoItem({ chave: chaveHistorico, anterior: contagem });
+      })
+      .catch(() => {
+        // A consulta é refeita antes de adicionar e a falha é exibida no formulário.
+      });
+    return () => consulta.abort();
+  }, [chaveHistorico, produtoId, localId]);
 
   useLayoutEffect(() => {
     const modal = dialogo.current;
@@ -176,6 +227,11 @@ export default function CapturaItem({
   }, [haAlteracoes]);
 
   function limparFormulario() {
+    consultaAdicao.current?.abort();
+    consultaAdicao.current = null;
+    setChecandoLocal(false);
+    setRecontagem(null);
+    setHistoricoItem(undefined);
     setProduto(null);
     setEditando(null);
     setCalculadoraAberta(false);
@@ -259,8 +315,8 @@ export default function CapturaItem({
     setAviso(`${novo.produtos?.descricao ?? 'Item'} registrado com ${numeroColeta.format(novo.quantidade_contabilizada)} ${novo.produtos?.unidade || 'UN'}.`);
   }
 
-  function prepararItem() {
-    if (sincronizando.current) return;
+  async function prepararItem() {
+    if (sincronizando.current || consultaAdicao.current || recontagem || duplicado) return;
     if (editando && !contagensIguais(editando, itens.find(item => item.id === editando.id))) {
       setErro('Este item foi alterado em outra sessão. Feche o formulário e reabra o item para editar a contagem atual.');
       return;
@@ -279,9 +335,48 @@ export default function CapturaItem({
       lote: lote.trim() || null, data_validade: validade || null,
       custo_unitario_contagem: custoSelecionado ?? null
     };
+    if (!precisaChecarLocal) {
+      adicionarItem(novo);
+      return;
+    }
+
+    const consulta = new AbortController();
+    consultaAdicao.current = consulta;
+    setChecandoLocal(true);
+    setErro('');
+    try {
+      const historico = await inventarioService.consultarContagemAnterior(novo.produto_id, novo.local_captura_id, consulta.signal);
+      if (consulta.signal.aborted) return;
+      if (sincronizando.current) {
+        setErro('Aguarde a sincronização da coleta e tente adicionar o item novamente.');
+        return;
+      }
+      if (historico || jaTemLinha) setRecontagem({ novo, anterior: historico });
+      else adicionarItem(novo);
+    } catch (falha) {
+      if (!consulta.signal.aborted) setErro(`Não foi possível verificar se o item já foi contado. ${mensagemErro(falha)}`);
+    } finally {
+      if (consultaAdicao.current === consulta) {
+        consultaAdicao.current = null;
+        setChecandoLocal(false);
+      }
+    }
+  }
+
+  function adicionarItem(novo: ItemInventariado) {
     const anteriores = itens.filter(item => item.id !== novo.id && mesmoRegistro(item, novo));
     if (anteriores.length) setDuplicado({ novo, anteriores });
     else confirmarItem(novo);
+  }
+
+  function confirmarRecontagem() {
+    if (!recontagem || sincronizando.current) return;
+    setRecontagem(null);
+    if (editando && !contagensIguais(editando, itens.find(item => item.id === editando.id))) {
+      setErro('Este item foi alterado em outra sessão. Reabra o item para editar a contagem atual.');
+      return;
+    }
+    adicionarItem(recontagem.novo);
   }
 
   function resolverDuplicidade(acao: 'somar' | 'substituir') {
@@ -625,14 +720,15 @@ export default function CapturaItem({
               </section>
             )}
             {produto && (
-              <form className={painel} onSubmit={evento => { evento.preventDefault(); prepararItem(); }}>
+              <form className={painel} onSubmit={evento => { evento.preventDefault(); void prepararItem(); }}>
                 <fieldset disabled={encerradaRemota || salvando === 'finalizar' || salvando === 'pausar'} className="min-w-0 space-y-4">
                   <div className="rounded-xl border border-teal-200 bg-teal-50 p-3">
                     <DadosProduto produto={produto} />
                     <p className="text-sm text-slate-700">Custo unitário <strong>{custoSelecionado == null ? 'Sem custo' : custoUnitario.format(custoSelecionado)}</strong></p>
                   </div>
+                  {!recontagem && (anterior || jaTemLinha) && <AvisoContagemAnterior anterior={anterior} local={nomeLocal} />}
                   <label className="block text-sm font-semibold">Forma de contagem
-                    <select value={forma} disabled={!!duplicado} onChange={evento => setForma(evento.target.value as FormaContagem)} className={campo}>
+                    <select value={forma} disabled={camposBloqueados} onChange={evento => setForma(evento.target.value as FormaContagem)} className={campo}>
                       {FORMAS_CONTAGEM.map(opcao => <option key={opcao}>{opcao}</option>)}
                     </select>
                   </label>
@@ -640,10 +736,10 @@ export default function CapturaItem({
                     <div className="min-w-0">
                       <label htmlFor={quantidadeId} className="block text-sm font-semibold">Quantidade</label>
                       <div className="relative">
-                        <input id={quantidadeId} ref={campoQuantidade} inputMode="decimal" disabled={!!duplicado} value={quantidade} onChange={evento => setQuantidade(evento.target.value)}
+                        <input id={quantidadeId} ref={campoQuantidade} inputMode="decimal" disabled={camposBloqueados} value={quantidade} onChange={evento => setQuantidade(evento.target.value)}
                           className={`${campo} pr-14`} required />
                         <button type="button" aria-label="Abrir calculadora de contagem" title="Calculadora de contagem"
-                          disabled={!!duplicado} onClick={() => setCalculadoraAberta(true)}
+                          disabled={camposBloqueados} onClick={() => setCalculadoraAberta(true)}
                           className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-xl text-[#09797a] hover:bg-teal-100 active:scale-95 disabled:opacity-50">
                           <Calculator size={20} aria-hidden="true" />
                         </button>
@@ -651,7 +747,7 @@ export default function CapturaItem({
                     </div>
                     {forma !== 'Unidade' && (
                       <label className="block text-sm font-semibold">Fator de conversão
-                        <input inputMode="decimal" disabled={!!duplicado} value={fator} onChange={evento => setFator(evento.target.value)}
+                        <input inputMode="decimal" disabled={camposBloqueados} value={fator} onChange={evento => setFator(evento.target.value)}
                           placeholder="Ex. 6" className={campo} required />
                         <span className="block text-xs font-normal text-slate-600">{produto.unidade || 'UN'} por embalagem</span>
                       </label>
@@ -659,10 +755,10 @@ export default function CapturaItem({
                   </div>
                   <div className="grid gap-3 min-[400px]:grid-cols-2">
                     <label className="block min-w-0 text-sm font-semibold">Lote <span className="font-normal">(opcional)</span>
-                      <input disabled={!!duplicado} value={lote} onChange={evento => setLote(evento.target.value)} className={campo} />
+                      <input disabled={camposBloqueados} value={lote} onChange={evento => setLote(evento.target.value)} className={campo} />
                     </label>
                     <label className="block min-w-0 text-sm font-semibold">Validade <span className="font-normal">(opcional)</span>
-                      <input type="date" disabled={!!duplicado} value={validade} onChange={evento => setValidade(evento.target.value)} className={campo} />
+                      <input type="date" disabled={camposBloqueados} value={validade} onChange={evento => setValidade(evento.target.value)} className={campo} />
                     </label>
                   </div>
                   {base !== null && (
@@ -671,7 +767,7 @@ export default function CapturaItem({
                     </p>
                   )}
                   <label className="flex min-h-12 items-center gap-3 rounded-xl bg-slate-50 px-3 py-2 text-sm font-semibold">
-                    <input type="checkbox" role="switch" checked={localFixo} disabled={!!duplicado} className="h-5 w-5 shrink-0 accent-[#09797a]"
+                    <input type="checkbox" role="switch" checked={localFixo} disabled={camposBloqueados} className="h-5 w-5 shrink-0 accent-[#09797a]"
                       onChange={evento => {
                         setLocalFixo(evento.target.checked);
                         if (evento.target.checked) setLocalId(localPadrao);
@@ -680,11 +776,22 @@ export default function CapturaItem({
                   </label>
                   {!localFixo && (
                     <label className="block text-sm font-semibold">Local deste item
-                      <select value={localId} disabled={!!duplicado} onChange={evento => setLocalId(evento.target.value)} className={campo} required>
+                      <select value={localId} disabled={camposBloqueados} onChange={evento => setLocalId(evento.target.value)} className={campo} required>
                         <option value="">Selecione o local</option>
                         {locais.map(local => <option key={local.id} value={local.id}>{local.nome}</option>)}
                       </select>
                     </label>
+                  )}
+                  {recontagem && (
+                    <section aria-label="Confirmar recontagem" className="space-y-2">
+                      <AvisoContagemAnterior anterior={recontagem.anterior} local={nomeLocal} />
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" className={neutro} onClick={() => setRecontagem(null)}>Voltar</button>
+                        <button type="button" className={primario} disabled={!!salvando} onClick={confirmarRecontagem}>
+                          Confirmar recontagem
+                        </button>
+                      </div>
+                    </section>
                   )}
                   {duplicado && (
                     <section role="group" aria-label="Resolver contagem repetida" className="rounded-xl border border-amber-300 bg-amber-50 p-3">
@@ -699,8 +806,8 @@ export default function CapturaItem({
                   )}
                   <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={fecharModal} className={neutro}>Cancelar</button>
-                    <button disabled={!!salvando || encerradaRemota || base === null || !localId || !!duplicado} type="submit" className={`${primario} flex flex-1 items-center justify-center gap-2`}>
-                      <Plus size={18} /> {editando ? 'Aplicar edição' : 'Adicionar item'}
+                    <button disabled={!!salvando || encerradaRemota || base === null || !localId || camposBloqueados} type="submit" className={`${primario} flex flex-1 items-center justify-center gap-2`}>
+                      <Plus size={18} /> {checandoLocal ? 'Verificando…' : editando ? 'Aplicar edição' : 'Adicionar item'}
                     </button>
                   </div>
                 </fieldset>

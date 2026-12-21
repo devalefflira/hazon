@@ -1,7 +1,7 @@
 import type { ProdutoBusca } from '../../../components/SeletorProdutoScanner';
 import { supabase } from '../../../lib/supabaseClient';
 import type {
-  AlteracaoItem, EscopoInventario, InventarioAtivo, InventarioHistorico, ItemInventariado, LocalCaptura,
+  AlteracaoItem, ContagemAnterior, EscopoInventario, InventarioAtivo, InventarioHistorico, ItemInventariado, LocalCaptura,
   PresencaInventario, ProdutoInventariado, TipoColeta
 } from '../types/inventario';
 import { normalizarChaveEscopo } from '../utils/escopoInventario';
@@ -25,6 +25,14 @@ const CAMPOS_COLETA = `
 export const ITENS_INVENTARIADOS_POR_PAGINA = 25;
 
 export const inventarioService = {
+  async consultarContagemAnterior(produtoId: string, localId: string, sinal: AbortSignal): Promise<ContagemAnterior | null> {
+    const { data, error } = await supabase.rpc('inventario_ultima_contagem', {
+      p_produto: produtoId, p_local: localId
+    }).abortSignal(sinal).maybeSingle();
+    if (error) throw error;
+    return data as ContagemAnterior | null;
+  },
+
   async listarProdutosInventariados(
     filtros: { inicio: string; fim: string; busca: string; codigoExato: boolean; pagina: number }, sinal: AbortSignal
   ) {

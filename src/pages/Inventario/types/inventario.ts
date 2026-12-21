@@ -77,3 +77,11 @@ export interface ProdutoInventariado {
     data_da_coleta: boolean;
   }[];
 }
+
+export interface ContagemAnterior {
+  codigo_coleta: string;
+  contado_em: string | null;
+  dia_coleta: string | null;
+  operador: string | null;
+  responsavel: string | null;
+}
