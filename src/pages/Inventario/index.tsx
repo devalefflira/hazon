@@ -3,6 +3,7 @@ import { ArrowLeft, ClipboardList, FileDown, Layers, MapPin, Plus, Trash2 } from
 import { SegmentedTabs } from '../../components/ui/SegmentedTabs';
 import { useSessao } from '../../lib/sessao/useSessao';
 import CapturaItem from './components/CapturaItem';
+import ItensInventariados from './components/ItensInventariados';
 import OperadoresOnline from './components/OperadoresOnline';
 import RelatoriosInventario from './components/RelatoriosInventario';
 import SelecionarEscopo from './components/SelecionarEscopo';
@@ -19,7 +20,7 @@ interface InventarioProps {
   usuarioLogado: { id: string } | null;
 }
 
-type Aba = 'historico' | 'relatorios';
+type Aba = 'historico' | 'relatorios' | 'itens';
 type AbaColetas = 'andamento' | 'pausadas' | 'finalizadas';
 type Etapa = Aba | 'local' | 'tipo' | 'escopo' | 'coleta';
 
@@ -167,7 +168,7 @@ export default function Inventario({ onVoltarParaHome, usuarioLogado }: Inventar
     setErro('');
     if (etapa === 'escopo') setEtapa('tipo');
     else if (etapa === 'tipo') setEtapa('local');
-    else if (etapa === 'local' || etapa === 'relatorios') setEtapa('historico');
+    else if (etapa === 'local' || etapa === 'relatorios' || etapa === 'itens') setEtapa('historico');
     else onVoltarParaHome();
   }
 
@@ -219,7 +220,7 @@ export default function Inventario({ onVoltarParaHome, usuarioLogado }: Inventar
     );
   }
 
-  const abaAtiva = etapa === 'historico' || etapa === 'relatorios' ? etapa : null;
+  const abaAtiva = etapa === 'historico' || etapa === 'relatorios' || etapa === 'itens' ? etapa : null;
   const coletasOnline = new Set(online?.map(p => p.inventario_id));
   const abaDaColeta = (inv: InventarioHistorico): AbaColetas => inv.status === 'Finalizado' ? 'finalizadas'
     : online === null || coletasOnline.has(inv.id) ? 'andamento' : 'pausadas';
@@ -246,7 +247,10 @@ export default function Inventario({ onVoltarParaHome, usuarioLogado }: Inventar
         </header>
         {abaAtiva && (
           <SegmentedTabs<Aba>
-            opcoes={[{ id: 'historico', label: 'Coletas' }, { id: 'relatorios', label: 'Relatórios' }]}
+            opcoes={[
+              { id: 'historico', label: 'Coletas' }, { id: 'relatorios', label: 'Relatórios' },
+              { id: 'itens', label: 'Itens Inventariados' }
+            ]}
             valor={abaAtiva}
             onChange={aba => { if (!excluindo && !exportando) setEtapa(aba); }}
           />
@@ -254,7 +258,9 @@ export default function Inventario({ onVoltarParaHome, usuarioLogado }: Inventar
         {abaAtiva && <OperadoresOnline online={online} />}
         {erro && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-800">{erro}</p>}
         {aviso && <p role="status" className="rounded-xl bg-teal-50 p-3 text-sm font-semibold text-teal-900">{aviso}</p>}
-        {carregando ? (
+        {etapa === 'itens' && empresaAtiva ? (
+          <ItensInventariados key={empresaAtiva.id} />
+        ) : carregando ? (
           <p role="status" className="p-4 text-sm font-semibold">Carregando inventário…</p>
         ) : etapa === 'relatorios' && empresaAtiva ? (
           <RelatoriosInventario key={empresaAtiva.id} empresa={empresaAtiva.nome_fantasia} locais={locais} historico={historico} />

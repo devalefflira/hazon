@@ -1,7 +1,8 @@
 import type { ProdutoBusca } from '../../../components/SeletorProdutoScanner';
 import { supabase } from '../../../lib/supabaseClient';
 import type {
-  AlteracaoItem, EscopoInventario, InventarioAtivo, InventarioHistorico, ItemInventariado, LocalCaptura, PresencaInventario, TipoColeta
+  AlteracaoItem, EscopoInventario, InventarioAtivo, InventarioHistorico, ItemInventariado, LocalCaptura,
+  PresencaInventario, ProdutoInventariado, TipoColeta
 } from '../types/inventario';
 import { normalizarChaveEscopo } from '../utils/escopoInventario';
 
@@ -21,7 +22,21 @@ const CAMPOS_COLETA = `
   usuarios!inventarios_usuario_id_fkey (nome)
 `;
 
+export const ITENS_INVENTARIADOS_POR_PAGINA = 25;
+
 export const inventarioService = {
+  async listarProdutosInventariados(
+    filtros: { inicio: string; fim: string; busca: string; codigoExato: boolean; pagina: number }, sinal: AbortSignal
+  ) {
+    const { data, error } = await supabase.rpc('inventario_listar_produtos', {
+      p_inicio: filtros.inicio || null, p_fim: filtros.fim || null, p_busca: filtros.busca,
+      p_codigo_exato: filtros.codigoExato, p_offset: filtros.pagina * ITENS_INVENTARIADOS_POR_PAGINA
+    }).abortSignal(sinal);
+    if (error) throw error;
+    const produtos = (data ?? []) as ProdutoInventariado[];
+    return { produtos: produtos.slice(0, ITENS_INVENTARIADOS_POR_PAGINA), temProxima: produtos.length > ITENS_INVENTARIADOS_POR_PAGINA };
+  },
+
   async listarInventarios(): Promise<InventarioHistorico[]> {
     const coletas: InventarioHistorico[] = [];
     const tamanho = 100;

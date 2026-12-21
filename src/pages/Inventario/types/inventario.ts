@@ -63,3 +63,17 @@ export interface PresencaInventario {
   inventario_id: string | null;
   codigo_coleta: string | null;
 }
+
+export interface ProdutoInventariado {
+  produto_id: string;
+  descricao: string;
+  codprod: string | null;
+  codbarra: string | null;
+  locais: {
+    id: string | null;
+    nome: string;
+    dia: string | null;
+    codigo_coleta: string | null;
+    data_da_coleta: boolean;
+  }[];
+}
